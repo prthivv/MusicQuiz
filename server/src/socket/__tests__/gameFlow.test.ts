@@ -315,4 +315,81 @@ describe('Socket.io lobby, gameplay, and reconnection flow', () => {
 
     sessionStore.delete(session.roomCode);
   });
+
+  it('locks free-text title and artist independently with immediate feedback', async () => {
+    const hostToken = 'host-free-text-partial';
+    const session = sessionStore.create(
+      '',
+      hostToken,
+      { totalRounds: 1, timeLimit: 20, mode: 'free_text' },
+      { id: 'pl5', name: 'Free Text Split', trackCount: 4, imageUrl: null },
+      sampleTracks,
+      '',
+      '',
+      0
+    );
+
+    const host = connectClient();
+    const player = connectClient();
+    await Promise.all([waitForEvent(host, 'connect'), waitForEvent(player, 'connect')]);
+
+    host.emit(CLIENT_EVENTS.HOST_JOIN, { roomCode: session.roomCode, hostToken });
+    await waitForEvent(host, SERVER_EVENTS.LOBBY_UPDATED);
+
+    player.emit(CLIENT_EVENTS.JOIN_SESSION, { roomCode: session.roomCode, displayName: 'Frank' });
+    await waitForEvent(player, SERVER_EVENTS.SESSION_JOINED);
+
+    const pRound = waitForEvent(player, SERVER_EVENTS.ROUND_STARTED);
+    host.emit(CLIENT_EVENTS.START_GAME, { roomCode: session.roomCode, hostToken });
+    await pRound;
+
+    const currentTrack = session.currentRound!.track;
+
+    // 1) Guess title only (correct) -> titleLocked: true, artistLocked: false, round still open
+    const titleAck = waitForEvent<{
+      titleCorrect: boolean;
+      artistCorrect: boolean | null;
+      titleLocked: boolean;
+      artistLocked: boolean;
+      pointsAwarded: number;
+    }>(player, SERVER_EVENTS.GUESS_ACCEPTED);
+
+    player.emit(CLIENT_EVENTS.SUBMIT_GUESS, {
+      roomCode: session.roomCode,
+      title: currentTrack.title,
+      artist: '',
+    });
+
+    const tAck = await titleAck;
+    expect(tAck.titleCorrect).toBe(true);
+    expect(tAck.titleLocked).toBe(true);
+    expect(tAck.artistLocked).toBe(false);
+    expect(tAck.pointsAwarded).toBeGreaterThan(0);
+    expect(session.currentRound!.ended).toBe(false);
+
+    // 2) Guess artist later (wrong) -> artistLocked: true, round ends now and Frank keeps title points
+    const artistAck = waitForEvent<{
+      titleCorrect: boolean;
+      artistCorrect: boolean;
+      titleLocked: boolean;
+      artistLocked: boolean;
+      pointsAwarded: number;
+    }>(player, SERVER_EVENTS.GUESS_ACCEPTED);
+    const roundEnded = waitForEvent<{ roundScores: Record<string, number> }>(host, SERVER_EVENTS.ROUND_ENDED);
+
+    player.emit(CLIENT_EVENTS.SUBMIT_GUESS, {
+      roomCode: session.roomCode,
+      title: '',
+      artist: 'Wrong Artist',
+    });
+
+    const [aAck, ended] = await Promise.all([artistAck, roundEnded]);
+    expect(aAck.titleCorrect).toBe(true);
+    expect(aAck.artistCorrect).toBe(false);
+    expect(aAck.titleLocked).toBe(true);
+    expect(aAck.artistLocked).toBe(true);
+    expect(ended.roundScores['Frank']).toBe(tAck.pointsAwarded);
+
+    sessionStore.delete(session.roomCode);
+  });
 });

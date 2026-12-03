@@ -99,8 +99,15 @@ export function registerReconnectionHandlers(io: Server, socket: Socket): void {
           remainingTime: round.remainingTime,
           options: clientOptions,
         });
-        if (round.guesses.has(socket.id)) {
-          socket.emit(SERVER_EVENTS.GUESS_ACCEPTED, {});
+        const existingGuess = round.guesses.get(socket.id);
+        if (existingGuess) {
+          socket.emit(SERVER_EVENTS.GUESS_ACCEPTED, {
+            titleCorrect: existingGuess.titleCorrect ?? null,
+            artistCorrect: existingGuess.artistCorrect ?? null,
+            titleLocked: Boolean(existingGuess.titleLocked),
+            artistLocked: Boolean(existingGuess.artistLocked),
+            pointsAwarded: existingGuess.pointsAwarded,
+          });
         }
       } else {
         const roundScores: Record<string, number> = {};

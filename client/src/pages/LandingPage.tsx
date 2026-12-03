@@ -61,6 +61,10 @@ export default function LandingPage() {
         myGuessSubmitted: false,
         myGuessCorrect: null,
         myRoundPoints: null,
+        titleLocked: false,
+        artistLocked: false,
+        titleCorrect: null,
+        artistCorrect: null,
         winners: [],
       };
       dispatch({ type: 'SET_GAME_STATE', gameState: initialGameState });

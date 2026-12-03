@@ -115,6 +115,10 @@ export default function ConfigurePage() {
         myGuessSubmitted: false,
         myGuessCorrect: null,
         myRoundPoints: null,
+        titleLocked: false,
+        artistLocked: false,
+        titleCorrect: null,
+        artistCorrect: null,
         winners: [],
       };
 

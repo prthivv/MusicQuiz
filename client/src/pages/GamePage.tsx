@@ -84,6 +84,10 @@ export default function GamePage() {
           myGuessSubmitted: false,
           myGuessCorrect: null,
           myRoundPoints: null,
+          titleLocked: false,
+          artistLocked: false,
+          titleCorrect: null,
+          artistCorrect: null,
           winners: [],
         };
         dispatch({ type: 'SET_GAME_STATE', gameState: restoredState });
@@ -547,18 +551,35 @@ function GuessForm({ gs, roomCode, error }: GuessFormProps) {
   const { dispatch } = useAppContext();
   const [title, setTitle] = useState('');
   const [artist, setArtist] = useState('');
-  const disabled = gs.myGuessSubmitted || gs.remainingTime === 0;
-  const hasInput = Boolean(title.trim() || artist.trim());
+  const timeUp = gs.remainingTime === 0;
+  const titleDisabled = gs.titleLocked || timeUp;
+  const artistDisabled = gs.artistLocked || timeUp;
+  const canSubmitTitle = !titleDisabled && Boolean(title.trim());
+  const canSubmitArtist = !artistDisabled && Boolean(artist.trim());
+  const allLocked = gs.titleLocked && gs.artistLocked;
 
   useEffect(() => {
     setTitle('');
     setArtist('');
   }, [gs.currentRound]);
 
-  function handleSubmit(e: React.FormEvent) {
+  function submitTitle() {
+    if (!canSubmitTitle) return;
+    socket.emit('SUBMIT_GUESS', { roomCode, title: title.trim(), artist: '' });
+  }
+
+  function submitArtist() {
+    if (!canSubmitArtist) return;
+    socket.emit('SUBMIT_GUESS', { roomCode, title: '', artist: artist.trim() });
+  }
+
+  function handleSubmitAll(e: React.FormEvent) {
     e.preventDefault();
-    if (disabled || !hasInput) return;
-    socket.emit('SUBMIT_GUESS', { roomCode, title: title.trim(), artist: artist.trim() });
+    if (timeUp || allLocked) return;
+    const payloadTitle = canSubmitTitle ? title.trim() : '';
+    const payloadArtist = canSubmitArtist ? artist.trim() : '';
+    if (!payloadTitle && !payloadArtist) return;
+    socket.emit('SUBMIT_GUESS', { roomCode, title: payloadTitle, artist: payloadArtist });
   }
 
   function handleTitleChange(val: string) {
@@ -571,44 +592,127 @@ function GuessForm({ gs, roomCode, error }: GuessFormProps) {
     if (error) dispatch({ type: 'SET_ERROR', error: null });
   }
 
+  const titleBorder = gs.titleLocked
+    ? gs.titleCorrect
+      ? 'border-green-500 bg-green-500/10 text-green-100'
+      : 'border-red-500 bg-red-500/10 text-red-200'
+    : 'border-white/10 bg-neutral-800 text-white focus:border-green-500';
+
+  const artistBorder = gs.artistLocked
+    ? gs.artistCorrect
+      ? 'border-green-500 bg-green-500/10 text-green-100'
+      : 'border-red-500 bg-red-500/10 text-red-200'
+    : 'border-white/10 bg-neutral-800 text-white focus:border-green-500';
+
   return (
-    <form onSubmit={handleSubmit} className="bg-neutral-900 border border-white/10 rounded-2xl p-6 space-y-4">
+    <form onSubmit={handleSubmitAll} className="bg-neutral-900 border border-white/10 rounded-2xl p-6 space-y-4">
       <div>
-        <label className="block text-neutral-300 text-xs font-medium mb-1.5">Song Title</label>
-        <input
-          type="text"
-          value={title}
-          onChange={(e) => handleTitleChange(e.target.value)}
-          disabled={disabled}
-          placeholder="Enter song title..."
-          className="w-full bg-neutral-800 border border-white/10 text-white rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-green-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        />
+        <div className="flex items-center justify-between mb-1.5">
+          <label className="text-neutral-300 text-xs font-medium">Song Title</label>
+          {gs.titleLocked && (
+            <span
+              className={`text-xs font-semibold animate-pop-in ${
+                gs.titleCorrect ? 'text-green-400' : 'text-red-400'
+              }`}
+            >
+              {gs.titleCorrect ? '✓ Correct' : '✗ Wrong'}
+            </span>
+          )}
+        </div>
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => handleTitleChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !canSubmitArtist) {
+                e.preventDefault();
+                submitTitle();
+              }
+            }}
+            disabled={titleDisabled}
+            placeholder="Enter song title..."
+            className={`flex-1 border rounded-xl px-4 py-2.5 text-sm focus:outline-none transition-colors disabled:opacity-75 disabled:cursor-not-allowed ${titleBorder}`}
+          />
+          {!gs.titleLocked && (
+            <button
+              type="button"
+              onClick={submitTitle}
+              disabled={!canSubmitTitle}
+              className="bg-neutral-800 hover:bg-neutral-700 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed border border-white/10 text-white font-semibold px-3.5 py-2 rounded-xl text-xs transition-all whitespace-nowrap"
+            >
+              Guess
+            </button>
+          )}
+        </div>
       </div>
+
       <div>
-        <label className="block text-neutral-300 text-xs font-medium mb-1.5">Artist</label>
-        <input
-          type="text"
-          value={artist}
-          onChange={(e) => handleArtistChange(e.target.value)}
-          disabled={disabled}
-          placeholder="Enter artist name..."
-          className="w-full bg-neutral-800 border border-white/10 text-white rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-green-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        />
+        <div className="flex items-center justify-between mb-1.5">
+          <label className="text-neutral-300 text-xs font-medium">Artist</label>
+          {gs.artistLocked && (
+            <span
+              className={`text-xs font-semibold animate-pop-in ${
+                gs.artistCorrect ? 'text-green-400' : 'text-red-400'
+              }`}
+            >
+              {gs.artistCorrect ? '✓ Correct' : '✗ Wrong'}
+            </span>
+          )}
+        </div>
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={artist}
+            onChange={(e) => handleArtistChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !canSubmitTitle) {
+                e.preventDefault();
+                submitArtist();
+              }
+            }}
+            disabled={artistDisabled}
+            placeholder="Enter artist name..."
+            className={`flex-1 border rounded-xl px-4 py-2.5 text-sm focus:outline-none transition-colors disabled:opacity-75 disabled:cursor-not-allowed ${artistBorder}`}
+          />
+          {!gs.artistLocked && (
+            <button
+              type="button"
+              onClick={submitArtist}
+              disabled={!canSubmitArtist}
+              className="bg-neutral-800 hover:bg-neutral-700 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed border border-white/10 text-white font-semibold px-3.5 py-2 rounded-xl text-xs transition-all whitespace-nowrap"
+            >
+              Guess
+            </button>
+          )}
+        </div>
       </div>
 
       {error && (
         <div className="text-red-400 text-sm">{error}</div>
       )}
 
-      {gs.myGuessSubmitted ? (
-        <div className="text-center text-green-400 font-medium py-2 animate-pop-in">✓ Guess submitted!</div>
+      {gs.myRoundPoints !== null && gs.myRoundPoints > 0 && (
+        <div className="text-center text-green-400 text-sm font-semibold animate-pop-in">
+          +{gs.myRoundPoints} pts earned so far
+        </div>
+      )}
+
+      {allLocked ? (
+        <div className="text-center text-neutral-400 text-xs font-medium py-1">
+          Both fields locked — waiting for round to end
+        </div>
       ) : (
         <button
           type="submit"
-          disabled={disabled || !hasInput}
+          disabled={timeUp || (!canSubmitTitle && !canSubmitArtist)}
           className="w-full bg-green-500 hover:bg-green-400 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed text-black font-semibold py-3 rounded-full transition-all"
         >
-          {gs.remainingTime === 0 ? "Time's up!" : 'Submit Guess'}
+          {timeUp
+            ? "Time's up!"
+            : canSubmitTitle && canSubmitArtist
+              ? 'Submit Both'
+              : 'Submit Guess'}
         </button>
       )}
     </form>

@@ -59,6 +59,10 @@ export interface GameState {
   myGuessSubmitted: boolean;
   myGuessCorrect: boolean | null;
   myRoundPoints: number | null;
+  titleLocked: boolean;
+  artistLocked: boolean;
+  titleCorrect: boolean | null;
+  artistCorrect: boolean | null;
   autoAdvanceSeconds?: number;
   winners: string[]; // displayNames of winners
 }
@@ -99,7 +103,15 @@ export type AppAction =
   | { type: 'SET_ROUND_STARTED'; roundNumber: number; previewUrl: string | null; remainingTime: number; options: MCQOption[] | null }
   | { type: 'SET_ROUND_ENDED'; correctAnswer: TrackInfo; roundScores: RoundScores; leaderboard: LeaderboardEntry[]; autoAdvanceSeconds?: number }
   | { type: 'SET_FINAL_RESULTS'; leaderboard: LeaderboardEntry[]; winners: string[] }
-  | { type: 'SET_GUESS_SUBMITTED'; isCorrect?: boolean | null; pointsAwarded?: number | null }
+  | {
+      type: 'SET_GUESS_SUBMITTED';
+      isCorrect?: boolean | null;
+      pointsAwarded?: number | null;
+      titleLocked?: boolean;
+      artistLocked?: boolean;
+      titleCorrect?: boolean | null;
+      artistCorrect?: boolean | null;
+    }
   | { type: 'SET_GAME_RESET'; players: PublicPlayer[] }
   | { type: 'UPDATE_CONFIG'; config: SessionConfig }
   | { type: 'SET_ERROR'; error: string | null }

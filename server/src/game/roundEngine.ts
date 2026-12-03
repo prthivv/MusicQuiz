@@ -244,7 +244,14 @@ export function checkAllGuessed(session: Session, io: Server): void {
 
   if (connectedPlayers.length === 0) return;
 
-  const allGuessed = connectedPlayers.every((p) => round.guesses.has(p.socketId));
+  const allGuessed = connectedPlayers.every((p) => {
+    const g = round.guesses.get(p.socketId);
+    if (!g) return false;
+    if (session.config.mode === 'free_text') {
+      return Boolean(g.titleLocked && g.artistLocked);
+    }
+    return true;
+  });
 
   if (allGuessed) {
     endRound(session, io);

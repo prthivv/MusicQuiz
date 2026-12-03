@@ -19,6 +19,10 @@ const baseGameState: GameState = {
   myGuessSubmitted: false,
   myGuessCorrect: null,
   myRoundPoints: null,
+  titleLocked: false,
+  artistLocked: false,
+  titleCorrect: null,
+  artistCorrect: null,
   winners: [],
 };
 

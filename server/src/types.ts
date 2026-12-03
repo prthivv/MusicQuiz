@@ -38,6 +38,10 @@ export interface Guess {
   submittedAt: number;              // unix ms
   remainingTimeAtSubmit: number;    // seconds
   pointsAwarded: number;
+  titleCorrect?: boolean;
+  artistCorrect?: boolean;
+  titleLocked?: boolean;
+  artistLocked?: boolean;
 }
 
 export interface Player {

@@ -125,6 +125,10 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           myGuessSubmitted: false,
           myGuessCorrect: null,
           myRoundPoints: null,
+          titleLocked: false,
+          artistLocked: false,
+          titleCorrect: null,
+          artistCorrect: null,
         } : state.gameState,
       };
     case 'SET_ROUND_ENDED':
@@ -151,18 +155,26 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           winners: action.winners,
         } : state.gameState,
       };
-    case 'SET_GUESS_SUBMITTED':
+    case 'SET_GUESS_SUBMITTED': {
+      if (!state.gameState) return state;
+      const isFreeText = state.gameState.options === null;
+      const nextTitleLocked = action.titleLocked ?? state.gameState.titleLocked;
+      const nextArtistLocked = action.artistLocked ?? state.gameState.artistLocked;
+      const fullySubmitted = isFreeText ? Boolean(nextTitleLocked && nextArtistLocked) : true;
       return {
         ...state,
-        gameState: state.gameState
-          ? {
-              ...state.gameState,
-              myGuessSubmitted: true,
-              myGuessCorrect: action.isCorrect ?? null,
-              myRoundPoints: action.pointsAwarded ?? null,
-            }
-          : state.gameState,
+        gameState: {
+          ...state.gameState,
+          myGuessSubmitted: fullySubmitted,
+          myGuessCorrect: action.isCorrect !== undefined ? action.isCorrect : state.gameState.myGuessCorrect,
+          myRoundPoints: action.pointsAwarded !== undefined ? action.pointsAwarded : state.gameState.myRoundPoints,
+          titleLocked: nextTitleLocked,
+          artistLocked: nextArtistLocked,
+          titleCorrect: action.titleCorrect !== undefined ? action.titleCorrect : state.gameState.titleCorrect,
+          artistCorrect: action.artistCorrect !== undefined ? action.artistCorrect : state.gameState.artistCorrect,
+        },
       };
+    }
     case 'SET_GAME_RESET':
       return {
         ...state,
@@ -182,6 +194,10 @@ export function appReducer(state: AppState, action: AppAction): AppState {
               myGuessSubmitted: false,
               myGuessCorrect: null,
               myRoundPoints: null,
+              titleLocked: false,
+              artistLocked: false,
+              titleCorrect: null,
+              artistCorrect: null,
               winners: [],
             }
           : state.gameState,

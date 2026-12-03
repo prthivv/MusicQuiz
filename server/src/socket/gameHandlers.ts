@@ -6,7 +6,8 @@ import {
   ERROR_CODES,
 } from '../types';
 import { sessionStore } from './sessionManager';
-import { startRound, checkAllGuessed, emitFinalResults, scoreFreeText, scoreMCQ } from '../game/roundEngine';
+import { startRound, checkAllGuessed, emitFinalResults, scoreMCQ } from '../game/roundEngine';
+import { isFieldMatch, scoreFreeTextField } from '../game/scorer';
 
 export function registerGameHandlers(io: Server, socket: Socket): void {
 
@@ -30,35 +31,71 @@ export function registerGameHandlers(io: Server, socket: Socket): void {
       });
     }
 
-    if (round.guesses.has(socket.id)) {
+    const existing = round.guesses.get(socket.id);
+    if (existing?.titleLocked && existing?.artistLocked) {
       return socket.emit(SERVER_EVENTS.ERROR, {
         code: ERROR_CODES.GUESS_ALREADY_SUBMITTED,
-        message: 'Only one guess is allowed per round.',
+        message: 'You have already guessed both title and artist this round.',
       });
     }
 
-    if (!title.trim() && !artist.trim()) return; // at least one field required
+    const submittingTitle = Boolean(title.trim()) && !existing?.titleLocked;
+    const submittingArtist = Boolean(artist.trim()) && !existing?.artistLocked;
 
-    const points = scoreFreeText(
-      title,
-      artist,
-      round.track.title,
-      round.track.artist,
-      round.remainingTime,
-      session.config.timeLimit
-    );
+    if (!submittingTitle && !submittingArtist) {
+      return; // at least one unlocked non-empty field required
+    }
+
+    let titleCorrect = existing?.titleCorrect;
+    let titleLocked = existing?.titleLocked ?? false;
+    let addedPoints = 0;
+
+    if (submittingTitle) {
+      titleCorrect = isFieldMatch(title, round.track.title);
+      titleLocked = true;
+      addedPoints += scoreFreeTextField(
+        title,
+        round.track.title,
+        round.remainingTime,
+        session.config.timeLimit
+      );
+    }
+
+    let artistCorrect = existing?.artistCorrect;
+    let artistLocked = existing?.artistLocked ?? false;
+
+    if (submittingArtist) {
+      artistCorrect = isFieldMatch(artist, round.track.artist);
+      artistLocked = true;
+      addedPoints += scoreFreeTextField(
+        artist,
+        round.track.artist,
+        round.remainingTime,
+        session.config.timeLimit
+      );
+    }
 
     const guess: Guess = {
-      title,
-      artist,
+      title: submittingTitle ? title : (existing?.title ?? ''),
+      artist: submittingArtist ? artist : (existing?.artist ?? ''),
       submittedAt: Date.now(),
       remainingTimeAtSubmit: round.remainingTime,
-      pointsAwarded: points,
+      pointsAwarded: (existing?.pointsAwarded ?? 0) + addedPoints,
+      titleCorrect,
+      artistCorrect,
+      titleLocked,
+      artistLocked,
     };
 
     player.currentGuess = guess;
     round.guesses.set(socket.id, guess);
-    socket.emit(SERVER_EVENTS.GUESS_ACCEPTED, {});
+    socket.emit(SERVER_EVENTS.GUESS_ACCEPTED, {
+      titleCorrect: titleCorrect ?? null,
+      artistCorrect: artistCorrect ?? null,
+      titleLocked,
+      artistLocked,
+      pointsAwarded: guess.pointsAwarded,
+    });
     checkAllGuessed(session, io);
   });
 

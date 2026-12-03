@@ -75,11 +75,22 @@ function SocketSync() {
       dispatch({ type: 'SET_FINAL_RESULTS', leaderboard, winners });
     }
 
-    function onGuessAccepted(payload?: { isCorrect?: boolean | null; pointsAwarded?: number | null }) {
+    function onGuessAccepted(payload?: {
+      isCorrect?: boolean | null;
+      pointsAwarded?: number | null;
+      titleLocked?: boolean;
+      artistLocked?: boolean;
+      titleCorrect?: boolean | null;
+      artistCorrect?: boolean | null;
+    }) {
       dispatch({
         type: 'SET_GUESS_SUBMITTED',
         isCorrect: payload?.isCorrect ?? null,
         pointsAwarded: payload?.pointsAwarded ?? null,
+        titleLocked: payload?.titleLocked,
+        artistLocked: payload?.artistLocked,
+        titleCorrect: payload?.titleCorrect ?? null,
+        artistCorrect: payload?.artistCorrect ?? null,
       });
     }
 

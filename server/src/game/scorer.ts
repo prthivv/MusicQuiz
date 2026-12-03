@@ -2,6 +2,26 @@ function normalize(s: string): string {
   return s.trim().toLowerCase();
 }
 
+export function isFieldMatch(guessValue: string, correctValue: string): boolean {
+  const normCorrect = normalize(correctValue);
+  return normCorrect.length > 0 && normalize(guessValue) === normCorrect;
+}
+
+/**
+ * Scores a single free-text field (title or artist).
+ * Base points = 500, time-weighted: floor(500 * remainingTime / timeLimit).
+ */
+export function scoreFreeTextField(
+  guessValue: string,
+  correctValue: string,
+  remainingTime: number,
+  timeLimit: number
+): number {
+  if (remainingTime <= 0 || timeLimit <= 0) return 0;
+  if (!isFieldMatch(guessValue, correctValue)) return 0;
+  return Math.floor(500 * (remainingTime / timeLimit));
+}
+
 /**
  * Scores a free-text guess.
  * Returns points earned: 1000 (both match), 500 (one matches), 0 (neither).
@@ -17,10 +37,8 @@ export function scoreFreeText(
 ): number {
   if (remainingTime <= 0 || timeLimit <= 0) return 0;
 
-  const normCorrectTitle = normalize(correctTitle);
-  const normCorrectArtist = normalize(correctArtist);
-  const titleMatch = normCorrectTitle.length > 0 && normalize(guessTitle) === normCorrectTitle;
-  const artistMatch = normCorrectArtist.length > 0 && normalize(guessArtist) === normCorrectArtist;
+  const titleMatch = isFieldMatch(guessTitle, correctTitle);
+  const artistMatch = isFieldMatch(guessArtist, correctArtist);
 
   let basePoints = 0;
   if (titleMatch && artistMatch) basePoints = 1000;
