@@ -2,6 +2,7 @@ import { Server } from 'socket.io';
 import { Session, RoundState, MCQOption, Track, SERVER_EVENTS } from '../types';
 import { sessionStore } from '../socket/sessionManager';
 import { getAppToken } from '../spotify/appToken';
+import { resolveTrackPreviewUrl } from '../spotify/embed';
 import { generateMCQOptions } from './mcqGenerator';
 import { scoreFreeText, scoreMCQ } from './scorer';
 
@@ -77,14 +78,32 @@ export function emitFinalResults(session: Session, io: Server): void {
   });
 }
 
-/** Select a random unplayed track that has a previewUrl */
-function pickNextTrack(session: Session) {
-  const eligible = session.tracks.filter(
-    (t) => Boolean(t.previewUrl) && !session.playedTrackIds.has(t.id)
-  );
-  if (eligible.length === 0) return null;
-  const idx = Math.floor(Math.random() * eligible.length);
-  return eligible[idx];
+/** Select a random unplayed track, preferring ones that already have a previewUrl */
+function pickNextCandidate(session: Session): Track | null {
+  const unplayed = session.tracks.filter((t) => !session.playedTrackIds.has(t.id));
+  if (unplayed.length === 0) return null;
+
+  const withPreview = unplayed.filter((t) => Boolean(t.previewUrl));
+  const pool = withPreview.length > 0 ? withPreview : unplayed;
+  const idx = Math.floor(Math.random() * pool.length);
+  return pool[idx];
+}
+
+async function pickPlayableTrack(session: Session): Promise<Track | null> {
+  let attempts = 0;
+  while (attempts < 15) {
+    const candidate = pickNextCandidate(session);
+    if (!candidate) return null;
+
+    session.playedTrackIds.add(candidate.id);
+    if (candidate.previewUrl) return candidate;
+
+    const resolved = await resolveTrackPreviewUrl(candidate);
+    if (resolved) return candidate;
+
+    attempts += 1;
+  }
+  return null;
 }
 
 export function endRound(session: Session, io: Server): void {
@@ -142,18 +161,19 @@ export function endRound(session: Session, io: Server): void {
     session.nextRoundTimerHandle = null;
     if (session.status !== 'in_progress') return;
 
-    if (session.playedTrackIds.size < session.config.totalRounds) {
+    const currentRoundNum = session.currentRound?.roundNumber ?? 0;
+    if (currentRoundNum < session.config.totalRounds) {
       for (const player of session.players.values()) {
         player.currentGuess = null;
       }
-      startRound(session, io);
+      void startRound(session, io);
     } else {
       emitFinalResults(session, io);
     }
   }, AUTO_ADVANCE_SECONDS * 1000);
 }
 
-export function startRound(session: Session, io: Server): void {
+export async function startRound(session: Session, io: Server): Promise<void> {
   if (session.nextRoundTimerHandle) {
     clearTimeout(session.nextRoundTimerHandle);
     session.nextRoundTimerHandle = null;
@@ -163,7 +183,8 @@ export function startRound(session: Session, io: Server): void {
     session.currentRound.timerHandle = null;
   }
 
-  const track = pickNextTrack(session);
+  const prevRoundNumber = session.currentRound?.roundNumber ?? 0;
+  const track = await pickPlayableTrack(session);
 
   if (!track) {
     session.status = 'finished';
@@ -173,7 +194,6 @@ export function startRound(session: Session, io: Server): void {
     return;
   }
 
-  session.playedTrackIds.add(track.id);
   // Pre-fetch album art in the background while the round plays
   void resolveTrackImageUrl(track);
 
@@ -191,7 +211,7 @@ export function startRound(session: Session, io: Server): void {
     }
   }
 
-  const roundNumber = session.playedTrackIds.size; // 1-indexed
+  const roundNumber = prevRoundNumber + 1; // 1-indexed
   const timeLimit = session.config.timeLimit;
 
   const round: RoundState = {

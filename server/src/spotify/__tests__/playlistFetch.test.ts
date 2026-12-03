@@ -5,7 +5,7 @@ process.env.SPOTIFY_CLIENT_SECRET = process.env.SPOTIFY_CLIENT_SECRET || 'test_c
 process.env.SPOTIFY_REDIRECT_URI = process.env.SPOTIFY_REDIRECT_URI || 'http://localhost:3001/auth/callback';
 process.env.FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
 
-import { fetchPlaylistFromEmbed, PlaylistNotFoundError } from '../embed';
+import { fetchPlaylistFromEmbed, resolveTrackPreviewUrl, PlaylistNotFoundError } from '../embed';
 import { getPlaylists } from '../client';
 
 describe('fetchPlaylistFromEmbed', () => {
@@ -109,5 +109,62 @@ describe('getPlaylists', () => {
       { id: 'p1', name: 'New Schema', trackCount: 12, imageUrl: 'https://img/1' },
       { id: 'p2', name: 'Legacy Schema', trackCount: 8, imageUrl: null },
     ]);
+  });
+});
+
+describe('resolveTrackPreviewUrl', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('resolves previewUrl from Spotify track embed when track.previewUrl is null', async () => {
+    const trackNextData = {
+      props: {
+        pageProps: {
+          state: {
+            data: {
+              entity: {
+                audioPreview: { url: 'https://p.scdn.co/mp3-preview/abc123' },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        status: 200,
+        ok: true,
+        text: async () =>
+          `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify(trackNextData)}</script>`,
+      })
+    );
+
+    const track = { id: '3frtoHrRMEyK3iOl4GjU3d', title: 'Song', artist: 'Artist', previewUrl: null };
+    const url = await resolveTrackPreviewUrl(track);
+    expect(url).toBe('https://p.scdn.co/mp3-preview/abc123');
+    expect(track.previewUrl).toBe('https://p.scdn.co/mp3-preview/abc123');
+  });
+
+  it('falls back to iTunes Search API when Spotify track embed has no preview', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce({ status: 404, ok: false })
+        .mockResolvedValueOnce({
+          status: 200,
+          ok: true,
+          json: async () => ({
+            results: [{ previewUrl: 'https://audio-ssl.itunes.apple.com/sample.m4a' }],
+          }),
+        })
+    );
+
+    const track = { id: '3frtoHrRMEyK3iOl4GjU3d', title: 'Song', artist: 'Artist', previewUrl: null };
+    const url = await resolveTrackPreviewUrl(track);
+    expect(url).toBe('https://audio-ssl.itunes.apple.com/sample.m4a');
   });
 });

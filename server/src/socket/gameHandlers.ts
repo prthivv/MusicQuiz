@@ -165,7 +165,7 @@ export function registerGameHandlers(io: Server, socket: Socket): void {
       return; // Current round is still active
     }
 
-    if (session.playedTrackIds.size >= session.config.totalRounds) {
+    if ((session.currentRound?.roundNumber ?? 0) >= session.config.totalRounds) {
       return; // No more rounds; host should use VIEW_FINAL_RESULTS
     }
 
@@ -179,7 +179,7 @@ export function registerGameHandlers(io: Server, socket: Socket): void {
       player.currentGuess = null;
     }
 
-    startRound(session, io);
+    void startRound(session, io);
   });
 
   // ── VIEW_FINAL_RESULTS ─────────────────────────────────────────────────────

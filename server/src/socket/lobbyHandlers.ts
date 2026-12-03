@@ -337,7 +337,7 @@ export function registerLobbyHandlers(io: Server, socket: Socket): void {
     });
 
     try {
-      startRound(session, io);
+      void startRound(session, io);
     } catch (err) {
       console.error('Failed to start first round:', err);
     }
