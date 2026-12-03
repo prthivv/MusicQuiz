@@ -1,6 +1,5 @@
 import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
-import fetch from 'node-fetch';
 import { config } from '../config';
 
 const router = Router();

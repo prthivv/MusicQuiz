@@ -1,4 +1,3 @@
-import fetch from 'node-fetch';
 import { PlaylistMeta, Track } from '../types';
 import { config } from '../config';
 

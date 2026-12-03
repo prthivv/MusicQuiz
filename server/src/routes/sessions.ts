@@ -1,5 +1,4 @@
 import { Router, Request, Response } from 'express';
-import fetch from 'node-fetch';
 import * as spotifyClient from '../spotify/client';
 import { sessionStore } from '../socket/sessionManager';
 import { PlaylistMeta, GameMode } from '../types';
