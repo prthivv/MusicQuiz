@@ -17,6 +17,7 @@ export interface MCQOption {
 export interface TrackInfo {
   title: string;
   artist: string;
+  imageUrl?: string | null;
 }
 
 export interface LeaderboardEntry {
@@ -45,6 +46,7 @@ export interface PlaylistMeta {
 export interface GameState {
   phase: GamePhase;
   players: PublicPlayer[];
+  playlists: PlaylistMeta[];
   currentRound: number;
   totalRounds: number;
   roundTimeLimit: number;
@@ -55,6 +57,9 @@ export interface GameState {
   roundScores: RoundScores;
   leaderboard: LeaderboardEntry[];
   myGuessSubmitted: boolean;
+  myGuessCorrect: boolean | null;
+  myRoundPoints: number | null;
+  autoAdvanceSeconds?: number;
   winners: string[]; // displayNames of winners
 }
 
@@ -71,26 +76,32 @@ export interface AppState {
   roomCode: string | null;
   role: 'host' | 'player' | null;
   displayName: string | null;
+  hostToken: string | null;
 
   // Game state (synced via WebSocket)
   gameState: GameState | null;
 
-  // Error display
+  // Error & session end display
   error: string | null;
+  sessionEndedReason: string | null;
 }
 
 export type AppAction =
   | { type: 'SET_AUTH'; token: string; refreshToken: string; expiresAt: number }
   | { type: 'CLEAR_AUTH' }
   | { type: 'SET_PLAYLIST'; playlist: PlaylistMeta }
-  | { type: 'SET_ROOM'; roomCode: string; role: 'host' | 'player'; displayName: string }
+  | { type: 'SET_ROOM'; roomCode: string; role: 'host' | 'player'; displayName: string; hostToken?: string | null }
   | { type: 'SET_GAME_STATE'; gameState: GameState }
   | { type: 'UPDATE_PHASE'; phase: GamePhase }
   | { type: 'UPDATE_PLAYERS'; players: PublicPlayer[] }
+  | { type: 'UPDATE_PLAYLISTS'; playlists: PlaylistMeta[] }
   | { type: 'UPDATE_TIMER'; remainingTime: number }
-  | { type: 'SET_ROUND_STARTED'; roundNumber: number; previewUrl: string; remainingTime: number; options: MCQOption[] | null }
-  | { type: 'SET_ROUND_ENDED'; correctAnswer: TrackInfo; roundScores: RoundScores; leaderboard: LeaderboardEntry[] }
+  | { type: 'SET_ROUND_STARTED'; roundNumber: number; previewUrl: string | null; remainingTime: number; options: MCQOption[] | null }
+  | { type: 'SET_ROUND_ENDED'; correctAnswer: TrackInfo; roundScores: RoundScores; leaderboard: LeaderboardEntry[]; autoAdvanceSeconds?: number }
   | { type: 'SET_FINAL_RESULTS'; leaderboard: LeaderboardEntry[]; winners: string[] }
-  | { type: 'SET_GUESS_SUBMITTED' }
+  | { type: 'SET_GUESS_SUBMITTED'; isCorrect?: boolean | null; pointsAwarded?: number | null }
+  | { type: 'SET_GAME_RESET'; players: PublicPlayer[] }
+  | { type: 'UPDATE_CONFIG'; config: SessionConfig }
   | { type: 'SET_ERROR'; error: string | null }
+  | { type: 'SET_SESSION_ENDED'; reason: string | null }
   | { type: 'RESET_SESSION' };

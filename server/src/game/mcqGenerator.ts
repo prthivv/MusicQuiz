@@ -14,14 +14,14 @@ function shuffle<T>(arr: T[]): T[] {
  * Throws if fewer than 3 distinct distractors can be found (playlist too small).
  */
 export function generateMCQOptions(correctTrack: Track, allTracks: Track[]): MCQOption[] {
-  const correctKey = `${correctTrack.title}|||${correctTrack.artist}`;
+  const correctKey = correctTrack.title.trim().toLowerCase();
 
-  // Build distractor pool: all tracks except the correct one, with distinct title+artist
+  // Build distractor pool: all tracks except the correct one, with distinct titles
   const seen = new Set<string>([correctKey]);
   const pool: Track[] = [];
 
   for (const track of allTracks) {
-    const key = `${track.title}|||${track.artist}`;
+    const key = track.title.trim().toLowerCase();
     if (!seen.has(key)) {
       seen.add(key);
       pool.push(track);

@@ -1,5 +1,6 @@
 import { PlaylistMeta, Track } from '../types';
 import { config } from '../config';
+import { fetchPlaylistFromEmbed } from './embed';
 
 export async function getPlaylists(accessToken: string): Promise<PlaylistMeta[]> {
   const results: PlaylistMeta[] = [];
@@ -10,26 +11,31 @@ export async function getPlaylists(accessToken: string): Promise<PlaylistMeta[]>
       headers: { Authorization: `Bearer ${accessToken}` },
     });
 
+    if (response.status === 401) {
+      throw new Error('spotify_unauthorized');
+    }
     if (response.status !== 200) {
       throw new Error('spotify_api_error');
     }
 
     const data = (await response.json()) as {
-      items: Array<{
+      items?: Array<{
         id: string;
         name: string;
-        tracks: { total: number };
-        images: Array<{ url: string }>;
+        items?: { total?: number };
+        tracks?: { total?: number };
+        images?: Array<{ url: string }>;
       }>;
-      next: string | null;
+      next?: string | null;
     };
 
-    for (const item of data.items) {
+    for (const item of data.items ?? []) {
+      const trackCount = item.items?.total ?? item.tracks?.total ?? 0;
       results.push({
         id: item.id,
         name: item.name,
-        trackCount: item.tracks.total,
-        imageUrl: item.images[0]?.url ?? null,
+        trackCount,
+        imageUrl: item.images?.[0]?.url ?? null,
       });
     }
 
@@ -39,45 +45,105 @@ export async function getPlaylists(accessToken: string): Promise<PlaylistMeta[]>
   return results.filter((p) => p.trackCount >= 4);
 }
 
-export async function getTracks(accessToken: string, playlistId: string): Promise<Track[]> {
-  const results: Track[] = [];
-  let url: string | null =
-    `https://api.spotify.com/v1/playlists/${playlistId}/tracks?limit=100&fields=next,items(track(id,name,preview_url,artists))`;
+interface RawSpotifyTrack {
+  id?: string | null;
+  name?: string;
+  preview_url?: string | null;
+  artists?: Array<{ name?: string }>;
+  album?: { images?: Array<{ url?: string }> };
+}
 
-  while (url) {
-    const response = await fetch(url, {
-      headers: { Authorization: `Bearer ${accessToken}` },
+async function fetchPlaylistItemsPage(
+  accessToken: string,
+  url: string
+): Promise<{ tracks: Track[]; next: string | null }> {
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+
+  if (response.status === 401) {
+    throw new Error('spotify_unauthorized');
+  }
+  if (!response.ok) {
+    throw new Error(`spotify_api_error:${response.status}`);
+  }
+
+  const data = (await response.json()) as {
+    items?: Array<{
+      item?: RawSpotifyTrack | null;
+      track?: RawSpotifyTrack | null;
+    }>;
+    next?: string | null;
+  };
+
+  const tracks: Track[] = [];
+  for (const entry of data.items ?? []) {
+    const trackObj = entry.item ?? entry.track;
+    if (!trackObj || !trackObj.id || !trackObj.name) continue;
+    tracks.push({
+      id: trackObj.id,
+      title: trackObj.name,
+      artist: trackObj.artists?.[0]?.name ?? 'Unknown Artist',
+      previewUrl: trackObj.preview_url ?? null,
+      imageUrl: trackObj.album?.images?.[0]?.url ?? null,
     });
+  }
 
-    if (response.status !== 200) {
-      throw new Error('spotify_api_error');
+  return { tracks, next: data.next ?? null };
+}
+
+export async function getTracks(accessToken: string, playlistId: string): Promise<Track[]> {
+  if (!/^[A-Za-z0-9]+$/.test(playlistId)) {
+    throw new Error('invalid_playlist_id');
+  }
+
+  const results: Track[] = [];
+  // Prefer the Feb 2026 /items endpoint; fall back to legacy /tracks if 404/400
+  let url: string | null =
+    `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}/items?limit=100`;
+
+  try {
+    while (url) {
+      const page = await fetchPlaylistItemsPage(accessToken, url);
+      results.push(...page.tracks);
+      url = page.next;
     }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (msg === 'spotify_unauthorized') throw err;
 
-    const data = (await response.json()) as {
-      items: Array<{
-        track: {
-          id: string | null;
-          name: string;
-          preview_url: string | null;
-          artists: Array<{ name: string }>;
-        } | null;
-      }>;
-      next: string | null;
-    };
-
-    for (const item of data.items) {
-      if (!item.track || item.track.id === null) {
-        continue;
+    // Fallback: legacy /tracks endpoint, then embed for public playlists
+    results.length = 0;
+    let legacyUrl: string | null =
+      `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}/tracks?limit=100&fields=next,items(track(id,name,preview_url,artists))`;
+    try {
+      while (legacyUrl) {
+        const page = await fetchPlaylistItemsPage(accessToken, legacyUrl);
+        results.push(...page.tracks);
+        legacyUrl = page.next;
       }
-      results.push({
-        id: item.track.id,
-        title: item.track.name,
-        artist: item.track.artists[0]?.name ?? 'Unknown Artist',
-        previewUrl: item.track.preview_url ?? null,
-      });
+    } catch (legacyErr) {
+      if (legacyErr instanceof Error && legacyErr.message === 'spotify_unauthorized') {
+        throw legacyErr;
+      }
+      const embedData = await fetchPlaylistFromEmbed(playlistId);
+      return embedData.tracks;
     }
+  }
 
-    url = data.next ?? null;
+  // Enrich any tracks missing previewUrl from Spotify's public embed data when available
+  if (results.some((t) => !t.previewUrl)) {
+    try {
+      const embedData = await fetchPlaylistFromEmbed(playlistId);
+      const previewById = new Map(embedData.tracks.map((t) => [t.id, t.previewUrl]));
+      for (const track of results) {
+        if (!track.previewUrl) {
+          track.previewUrl = previewById.get(track.id) ?? null;
+        }
+      }
+    } catch {
+      // Private playlists won't have embed data; keep tracks as returned by Web API
+    }
   }
 
   return results;

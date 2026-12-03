@@ -1,30 +1,12 @@
 import { Server, Socket } from 'socket.io';
 import {
-  Session,
   Guess,
   CLIENT_EVENTS,
   SERVER_EVENTS,
   ERROR_CODES,
 } from '../types';
 import { sessionStore } from './sessionManager';
-import { startRound, endRound, checkAllGuessed, scoreFreeText, scoreMCQ } from '../game/roundEngine';
-
-function getPublicPlayers(session: Session) {
-  return Array.from(session.players.values()).map((p) => ({
-    displayName: p.displayName,
-    score: p.score,
-    connected: p.connected,
-  }));
-}
-
-function buildLeaderboard(session: Session) {
-  return Array.from(session.players.values())
-    .sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
-      return a.displayName.localeCompare(b.displayName);
-    })
-    .map((p, i) => ({ displayName: p.displayName, score: p.score, rank: i + 1 }));
-}
+import { startRound, checkAllGuessed, emitFinalResults, scoreFreeText, scoreMCQ } from '../game/roundEngine';
 
 export function registerGameHandlers(io: Server, socket: Socket): void {
 
@@ -35,9 +17,13 @@ export function registerGameHandlers(io: Server, socket: Socket): void {
 
     const session = sessionStore.get(roomCode.toUpperCase());
     if (!session || session.status !== 'in_progress') return;
+    if (session.config.mode !== 'free_text') return;
+
+    const player = session.players.get(socket.id);
+    if (!player) return;
 
     const round = session.currentRound;
-    if (!round || round.ended) {
+    if (!round || round.ended || round.remainingTime <= 0) {
       return socket.emit(SERVER_EVENTS.ERROR, {
         code: ERROR_CODES.ROUND_EXPIRED,
         message: 'Time has expired.',
@@ -48,13 +34,6 @@ export function registerGameHandlers(io: Server, socket: Socket): void {
       return socket.emit(SERVER_EVENTS.ERROR, {
         code: ERROR_CODES.GUESS_ALREADY_SUBMITTED,
         message: 'Only one guess is allowed per round.',
-      });
-    }
-
-    if (round.remainingTime <= 0) {
-      return socket.emit(SERVER_EVENTS.ERROR, {
-        code: ERROR_CODES.ROUND_EXPIRED,
-        message: 'Time has expired.',
       });
     }
 
@@ -77,6 +56,7 @@ export function registerGameHandlers(io: Server, socket: Socket): void {
       pointsAwarded: points,
     };
 
+    player.currentGuess = guess;
     round.guesses.set(socket.id, guess);
     socket.emit(SERVER_EVENTS.GUESS_ACCEPTED, {});
     checkAllGuessed(session, io);
@@ -89,9 +69,13 @@ export function registerGameHandlers(io: Server, socket: Socket): void {
 
     const session = sessionStore.get(roomCode.toUpperCase());
     if (!session || session.status !== 'in_progress') return;
+    if (session.config.mode !== 'mcq') return;
+
+    const player = session.players.get(socket.id);
+    if (!player) return;
 
     const round = session.currentRound;
-    if (!round || round.ended) {
+    if (!round || round.ended || round.remainingTime <= 0) {
       return socket.emit(SERVER_EVENTS.ERROR, {
         code: ERROR_CODES.ROUND_EXPIRED,
         message: 'Time has expired.',
@@ -105,28 +89,23 @@ export function registerGameHandlers(io: Server, socket: Socket): void {
       });
     }
 
-    if (round.remainingTime <= 0) {
-      return socket.emit(SERVER_EVENTS.ERROR, {
-        code: ERROR_CODES.ROUND_EXPIRED,
-        message: 'Time has expired.',
-      });
-    }
-
     const selectedOption = round.options?.find((o) => o.id === optionId);
-    const isCorrect = selectedOption?.isCorrect ?? false;
+    if (!selectedOption) return;
 
+    const isCorrect = selectedOption.isCorrect;
     const points = scoreMCQ(isCorrect, round.remainingTime, session.config.timeLimit);
 
     const guess: Guess = {
-      title: selectedOption?.title ?? '',
-      artist: selectedOption?.artist ?? '',
+      title: selectedOption.title,
+      artist: selectedOption.artist,
       submittedAt: Date.now(),
       remainingTimeAtSubmit: round.remainingTime,
       pointsAwarded: points,
     };
 
+    player.currentGuess = guess;
     round.guesses.set(socket.id, guess);
-    socket.emit(SERVER_EVENTS.GUESS_ACCEPTED, {});
+    socket.emit(SERVER_EVENTS.GUESS_ACCEPTED, { isCorrect, pointsAwarded: points });
     checkAllGuessed(session, io);
   });
 
@@ -136,7 +115,7 @@ export function registerGameHandlers(io: Server, socket: Socket): void {
     if (!roomCode) return;
 
     const session = sessionStore.get(roomCode.toUpperCase());
-    if (!session) return;
+    if (!session || session.status !== 'in_progress') return;
 
     if (socket.id !== session.hostSocketId) {
       return socket.emit(SERVER_EVENTS.ERROR, {
@@ -145,8 +124,17 @@ export function registerGameHandlers(io: Server, socket: Socket): void {
       });
     }
 
+    if (session.currentRound && !session.currentRound.ended) {
+      return; // Current round is still active
+    }
+
     if (session.playedTrackIds.size >= session.config.totalRounds) {
       return; // No more rounds; host should use VIEW_FINAL_RESULTS
+    }
+
+    if (session.nextRoundTimerHandle) {
+      clearTimeout(session.nextRoundTimerHandle);
+      session.nextRoundTimerHandle = null;
     }
 
     // Reset per-round guess state on players
@@ -172,16 +160,6 @@ export function registerGameHandlers(io: Server, socket: Socket): void {
       });
     }
 
-    session.status = 'finished';
-    const leaderboard = buildLeaderboard(session);
-    const topScore = leaderboard[0]?.score ?? 0;
-    const winners = leaderboard
-      .filter((e) => e.score === topScore)
-      .map((e) => e.displayName);
-
-    io.to(session.roomCode).emit(SERVER_EVENTS.FINAL_RESULTS, {
-      leaderboard,
-      winners,
-    });
+    emitFinalResults(session, io);
   });
 }

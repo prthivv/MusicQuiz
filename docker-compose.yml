@@ -7,7 +7,7 @@ services:
     ports:
       - "3001:3001"
     env_file:
-      - .env
+      - ./server/.env
     environment:
       - NODE_ENV=development
 

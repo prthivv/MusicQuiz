@@ -31,11 +31,11 @@ export default function ConfigurePage() {
 
   function validate(): boolean {
     const newErrors: { rounds?: string; timeLimit?: string } = {};
-    if (rounds < 1 || rounds > maxRounds) {
-      newErrors.rounds = `Must be between 1 and ${maxRounds}`;
+    if (!Number.isInteger(rounds) || rounds < 1 || rounds > maxRounds) {
+      newErrors.rounds = `Must be a whole number between 1 and ${maxRounds}`;
     }
-    if (timeLimit < 5 || timeLimit > 60) {
-      newErrors.timeLimit = 'Must be between 5 and 60 seconds';
+    if (!Number.isInteger(timeLimit) || timeLimit < 5 || timeLimit > 60) {
+      newErrors.timeLimit = 'Must be a whole number between 5 and 60 seconds';
     }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -56,6 +56,11 @@ export default function ConfigurePage() {
       const body: Record<string, unknown> = {
         config: { totalRounds: rounds, timeLimit, mode },
       };
+
+      if (state.roomCode && state.hostToken) {
+        body.existingRoomCode = state.roomCode;
+        body.hostToken = state.hostToken;
+      }
 
       if (prefetchedPlaylist && prefetchedTracks) {
         // No-auth path: pass pre-fetched data directly
@@ -84,18 +89,20 @@ export default function ConfigurePage() {
         throw new Error(data.message || 'Failed to create session');
       }
 
-      const data: { roomCode: string } = await res.json();
+      const data: { roomCode: string; hostToken?: string } = await res.json();
 
       dispatch({
         type: 'SET_ROOM',
         roomCode: data.roomCode,
         role: 'host',
-        displayName: 'Host',
+        displayName: state.displayName || 'Host',
+        hostToken: data.hostToken ?? null,
       });
 
       const initialGameState: GameState = {
         phase: 'lobby',
-        players: [],
+        players: state.gameState?.players ?? [],
+        playlists: [],
         currentRound: 0,
         totalRounds: rounds,
         roundTimeLimit: timeLimit,
@@ -106,6 +113,8 @@ export default function ConfigurePage() {
         roundScores: {},
         leaderboard: [],
         myGuessSubmitted: false,
+        myGuessCorrect: null,
+        myRoundPoints: null,
         winners: [],
       };
 
@@ -125,22 +134,22 @@ export default function ConfigurePage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-900 px-4 py-8">
-      <div className="max-w-lg mx-auto">
+    <div className="min-h-screen bg-neutral-950 flex flex-col items-center justify-center px-4 py-8">
+      <div className="w-full max-w-lg animate-fade-in">
         <div className="mb-6">
-          <Link to="/host/playlists" className="text-gray-400 hover:text-white text-sm">
+          <Link to="/host/playlists" className="text-neutral-400 hover:text-white text-sm transition-colors">
             ← Back to playlists
           </Link>
-          <h1 className="text-3xl font-bold text-white mt-3">Configure Game</h1>
-          <p className="text-gray-400 mt-1">
-            Playlist: <span className="text-green-400">{playlist.name}</span>
+          <h1 className="text-3xl font-bold tracking-tight text-white mt-3">Configure Game</h1>
+          <p className="text-neutral-400 mt-1 text-sm">
+            Playlist: <span className="text-green-400 font-medium">{playlist.name}</span>
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="bg-gray-800 rounded-xl p-6 space-y-6">
+        <form onSubmit={handleSubmit} className="bg-neutral-900 border border-white/10 rounded-2xl p-6 space-y-6">
           {/* Number of Rounds */}
           <div>
-            <label className="block text-white font-medium mb-2">
+            <label className="block text-neutral-200 text-sm font-medium mb-2">
               Number of Rounds
             </label>
             <input
@@ -149,15 +158,15 @@ export default function ConfigurePage() {
               max={maxRounds}
               value={rounds}
               onChange={(e) => setRounds(Number(e.target.value))}
-              className="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-4 py-2 focus:outline-none focus:border-green-500"
+              className="w-full bg-neutral-800 border border-white/10 text-white rounded-xl px-4 py-2.5 focus:outline-none focus:border-green-500 transition-colors tabular-nums"
             />
-            <p className="text-gray-500 text-xs mt-1">1 – {maxRounds} (playlist has {maxRounds} tracks)</p>
+            <p className="text-neutral-500 text-xs mt-1.5">1 – {maxRounds} ({maxRounds} tracks available)</p>
             {errors.rounds && <p className="text-red-400 text-sm mt-1">{errors.rounds}</p>}
           </div>
 
           {/* Time Limit */}
           <div>
-            <label className="block text-white font-medium mb-2">
+            <label className="block text-neutral-200 text-sm font-medium mb-2">
               Time Limit per Round (seconds)
             </label>
             <input
@@ -166,23 +175,23 @@ export default function ConfigurePage() {
               max={60}
               value={timeLimit}
               onChange={(e) => setTimeLimit(Number(e.target.value))}
-              className="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-4 py-2 focus:outline-none focus:border-green-500"
+              className="w-full bg-neutral-800 border border-white/10 text-white rounded-xl px-4 py-2.5 focus:outline-none focus:border-green-500 transition-colors tabular-nums"
             />
-            <p className="text-gray-500 text-xs mt-1">5 – 60 seconds</p>
+            <p className="text-neutral-500 text-xs mt-1.5">5 – 60 seconds</p>
             {errors.timeLimit && <p className="text-red-400 text-sm mt-1">{errors.timeLimit}</p>}
           </div>
 
           {/* Mode */}
           <div>
-            <label className="block text-white font-medium mb-2">Game Mode</label>
-            <div className="flex gap-3">
+            <label className="block text-neutral-200 text-sm font-medium mb-2">Game Mode</label>
+            <div className="grid grid-cols-2 gap-2 bg-neutral-950 p-1 rounded-xl border border-white/10">
               <button
                 type="button"
                 onClick={() => setMode('free_text')}
-                className={`flex-1 py-3 rounded-lg font-medium transition-colors border ${
+                className={`py-2.5 rounded-lg text-sm font-semibold transition-all ${
                   mode === 'free_text'
-                    ? 'bg-green-500 border-green-500 text-black'
-                    : 'bg-gray-700 border-gray-600 text-white hover:bg-gray-600'
+                    ? 'bg-green-500 text-black shadow-sm'
+                    : 'text-neutral-400 hover:text-white'
                 }`}
               >
                 Free Text
@@ -190,10 +199,10 @@ export default function ConfigurePage() {
               <button
                 type="button"
                 onClick={() => setMode('mcq')}
-                className={`flex-1 py-3 rounded-lg font-medium transition-colors border ${
+                className={`py-2.5 rounded-lg text-sm font-semibold transition-all ${
                   mode === 'mcq'
-                    ? 'bg-green-500 border-green-500 text-black'
-                    : 'bg-gray-700 border-gray-600 text-white hover:bg-gray-600'
+                    ? 'bg-green-500 text-black shadow-sm'
+                    : 'text-neutral-400 hover:text-white'
                 }`}
               >
                 Multiple Choice
@@ -202,7 +211,7 @@ export default function ConfigurePage() {
           </div>
 
           {submitError && (
-            <div className="bg-red-900 border border-red-500 text-red-200 rounded-lg px-4 py-3 text-sm">
+            <div className="bg-red-500/10 border border-red-500/30 text-red-200 rounded-xl px-4 py-3 text-sm">
               {submitError}
             </div>
           )}
@@ -210,7 +219,7 @@ export default function ConfigurePage() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full bg-green-500 hover:bg-green-400 disabled:opacity-50 disabled:cursor-not-allowed text-black font-bold py-3 rounded-full transition-colors"
+            className="w-full bg-green-500 hover:bg-green-400 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed text-black font-semibold py-3 rounded-full transition-all"
           >
             {submitting ? 'Creating Game...' : 'Create Game'}
           </button>

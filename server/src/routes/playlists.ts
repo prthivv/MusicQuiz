@@ -18,6 +18,9 @@ router.get('/', async (req: Request, res: Response) => {
     return res.status(200).json({ playlists });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'unknown error';
+    if (message === 'spotify_unauthorized') {
+      return res.status(401).json({ error: 'spotify_unauthorized', message });
+    }
     return res.status(502).json({ error: 'spotify_error', message });
   }
 });
@@ -32,6 +35,12 @@ router.get('/:playlistId/tracks', async (req: Request, res: Response) => {
     return res.status(200).json({ tracks });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'unknown error';
+    if (message === 'spotify_unauthorized') {
+      return res.status(401).json({ error: 'spotify_unauthorized', message });
+    }
+    if (message === 'invalid_playlist_id') {
+      return res.status(400).json({ error: 'invalid_playlist_id', message });
+    }
     return res.status(502).json({ error: 'spotify_error', message });
   }
 });

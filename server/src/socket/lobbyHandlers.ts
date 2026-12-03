@@ -6,8 +6,8 @@ import {
   SERVER_EVENTS,
   ERROR_CODES,
 } from '../types';
-import { sessionStore } from './sessionManager';
-import { startRound } from '../game/roundEngine';
+import { sessionStore, clearSessionTimers } from './sessionManager';
+import { startRound, checkAllGuessed, buildLeaderboard } from '../game/roundEngine';
 
 function getPublicPlayers(session: Session) {
   return Array.from(session.players.values()).map((p) => ({
@@ -17,24 +17,94 @@ function getPublicPlayers(session: Session) {
   }));
 }
 
-function findSessionBySocketId(socketId: string): Session | undefined {
-  // We iterate the internal store via the public get method by checking all rooms
-  // The sessionStore doesn't expose iteration, so we keep a local index
-  return _allSessions().find(
-    (s) => s.players.has(socketId) || s.hostSocketId === socketId
-  );
+function isHostAuthorized(session: Session, socketId: string, hostToken?: string): boolean {
+  if (session.hostToken && hostToken) {
+    return hostToken === session.hostToken;
+  }
+  if (session.hostSocketId) {
+    return session.hostSocketId === socketId;
+  }
+  return !session.hostToken;
 }
 
-// Access to internal session map via a module-level accessor
-// sessionStore doesn't expose iteration; we add a helper here
-const _allSessions = (): Session[] => {
-  // Access via the module-level sessions variable is not public.
-  // We work around this by using a WeakRef approach — store sessions locally.
-  // For now, use the sessionStore and a known room-code lookup from socket rooms.
-  return [];
-};
-
 export function registerLobbyHandlers(io: Server, socket: Socket): void {
+  // ── HOST_JOIN ───────────────────────────────────────────────────────────────
+  socket.on(CLIENT_EVENTS.HOST_JOIN, (payload: { roomCode?: string; hostToken?: string }) => {
+    const { roomCode, hostToken } = payload ?? {};
+    if (!roomCode) return;
+
+    const normalizedCode = roomCode.toUpperCase();
+    const session = sessionStore.get(normalizedCode);
+
+    if (!session) {
+      return socket.emit(SERVER_EVENTS.ERROR, {
+        code: ERROR_CODES.ROOM_NOT_FOUND,
+        message: 'Room not found.',
+      });
+    }
+
+    if (!isHostAuthorized(session, socket.id, hostToken)) {
+      return socket.emit(SERVER_EVENTS.ERROR, {
+        code: ERROR_CODES.NOT_HOST,
+        message: 'Only the host can control this session.',
+      });
+    }
+
+    session.hostSocketId = socket.id;
+    socket.join(normalizedCode);
+    sessionStore.touch(normalizedCode);
+
+    socket.emit(SERVER_EVENTS.SESSION_JOINED, {
+      roomCode: normalizedCode,
+      displayName: 'Host',
+      players: getPublicPlayers(session),
+      playlists: session.playlists,
+      config: session.config,
+    });
+
+    socket.emit(SERVER_EVENTS.LOBBY_UPDATED, {
+      players: getPublicPlayers(session),
+    });
+    socket.emit(SERVER_EVENTS.PLAYLISTS_UPDATED, {
+      playlists: session.playlists,
+    });
+
+    const round = session.currentRound;
+    if (session.status === 'finished') {
+      const leaderboard = buildLeaderboard(session);
+      const topScore = leaderboard[0]?.score ?? 0;
+      const winners = leaderboard
+        .filter((e) => e.score === topScore)
+        .map((e) => e.displayName);
+      socket.emit(SERVER_EVENTS.FINAL_RESULTS, { leaderboard, winners });
+    } else if (session.status === 'in_progress' && round) {
+      if (!round.ended) {
+        const clientOptions = round.options
+          ? round.options.map(({ id, title, artist }) => ({ id, title, artist }))
+          : null;
+        socket.emit(SERVER_EVENTS.ROUND_STARTED, {
+          roundNumber: round.roundNumber,
+          previewUrl: round.track.previewUrl,
+          remainingTime: round.remainingTime,
+          options: clientOptions,
+        });
+      } else {
+        const roundScores: Record<string, number> = {};
+        for (const [sid, guess] of round.guesses) {
+          const p = session.players.get(sid);
+          if (p) {
+            roundScores[p.displayName] = guess.pointsAwarded;
+          }
+        }
+        socket.emit(SERVER_EVENTS.ROUND_ENDED, {
+          correctAnswer: { title: round.track.title, artist: round.track.artist },
+          roundScores,
+          leaderboard: buildLeaderboard(session),
+        });
+      }
+    }
+  });
+
   // ── JOIN_SESSION ────────────────────────────────────────────────────────────
   socket.on(CLIENT_EVENTS.JOIN_SESSION, (payload: { roomCode?: string; displayName?: string }) => {
     const { roomCode, displayName } = payload ?? {};
@@ -77,16 +147,16 @@ export function registerLobbyHandlers(io: Server, socket: Socket): void {
       });
     }
 
-    if (!displayName || displayName.trim().length === 0 || displayName.length > 20) {
+    const trimmedName = displayName?.trim() ?? '';
+    if (trimmedName.length === 0 || trimmedName.length > 20) {
       return socket.emit(SERVER_EVENTS.ERROR, {
-        code: ERROR_CODES.ROOM_NOT_FOUND,
+        code: ERROR_CODES.INVALID_INPUT,
         message: 'Display name must be 1–20 characters.',
       });
     }
 
-    const trimmedName = displayName.trim();
     const nameTaken = Array.from(session.players.values()).some(
-      (p) => p.connected && p.displayName === trimmedName
+      (p) => p.displayName.toLowerCase() === trimmedName.toLowerCase()
     );
     if (nameTaken) {
       return socket.emit(SERVER_EVENTS.ERROR, {
@@ -109,7 +179,9 @@ export function registerLobbyHandlers(io: Server, socket: Socket): void {
 
     socket.emit(SERVER_EVENTS.SESSION_JOINED, {
       roomCode: normalizedCode,
+      displayName: trimmedName,
       players: getPublicPlayers(session),
+      playlists: session.playlists,
       config: session.config,
     });
 
@@ -127,17 +199,90 @@ export function registerLobbyHandlers(io: Server, socket: Socket): void {
     const session = sessionStore.get(normalizedCode);
     if (!session) return;
 
+    if (socket.id === session.hostSocketId) {
+      session.status = 'finished';
+      io.to(normalizedCode).emit(SERVER_EVENTS.SESSION_ENDED, { reason: 'host_left' });
+      sessionStore.delete(normalizedCode);
+      return;
+    }
+
     session.players.delete(socket.id);
     socket.leave(normalizedCode);
 
-    io.to(normalizedCode).emit(SERVER_EVENTS.LOBBY_UPDATED, {
+    if (session.status === 'waiting') {
+      io.to(normalizedCode).emit(SERVER_EVENTS.LOBBY_UPDATED, {
+        players: getPublicPlayers(session),
+      });
+    } else if (session.status === 'in_progress') {
+      checkAllGuessed(session, io);
+    }
+  });
+
+  // ── END_SESSION (host ends game / closes room) ────────────────────────────
+  socket.on(CLIENT_EVENTS.END_SESSION, (payload: { roomCode?: string; hostToken?: string }) => {
+    const { roomCode, hostToken } = payload ?? {};
+    if (!roomCode) return;
+
+    const normalizedCode = roomCode.toUpperCase();
+    const session = sessionStore.get(normalizedCode);
+    if (!session) return;
+
+    if (!isHostAuthorized(session, socket.id, hostToken)) {
+      return socket.emit(SERVER_EVENTS.ERROR, {
+        code: ERROR_CODES.NOT_HOST,
+        message: 'Only the host can end the session.',
+      });
+    }
+
+    session.status = 'finished';
+    io.to(normalizedCode).emit(SERVER_EVENTS.SESSION_ENDED, { reason: 'host_ended' });
+    sessionStore.delete(normalizedCode);
+  });
+
+  // ── RESET_FOR_NEXT_GAME (keep players in room for another game) ────────────
+  socket.on(CLIENT_EVENTS.RESET_FOR_NEXT_GAME, (payload: { roomCode?: string; hostToken?: string }) => {
+    const { roomCode, hostToken } = payload ?? {};
+    if (!roomCode) return;
+
+    const normalizedCode = roomCode.toUpperCase();
+    const session = sessionStore.get(normalizedCode);
+    if (!session) return;
+
+    if (!isHostAuthorized(session, socket.id, hostToken)) {
+      return socket.emit(SERVER_EVENTS.ERROR, {
+        code: ERROR_CODES.NOT_HOST,
+        message: 'Only the host can start a new game.',
+      });
+    }
+
+    clearSessionTimers(session);
+    session.hostSocketId = socket.id;
+    socket.join(normalizedCode);
+    session.status = 'waiting';
+    session.playedTrackIds.clear();
+    session.currentRound = null;
+
+    for (const [sid, player] of session.players) {
+      if (!player.connected) {
+        session.players.delete(sid);
+      } else {
+        player.score = 0;
+        player.currentGuess = null;
+      }
+    }
+
+    sessionStore.touch(normalizedCode);
+    io.to(normalizedCode).emit(SERVER_EVENTS.GAME_RESET, {
+      roomCode: normalizedCode,
       players: getPublicPlayers(session),
+      playlists: session.playlists,
+      config: session.config,
     });
   });
 
   // ── START_GAME ──────────────────────────────────────────────────────────────
-  socket.on(CLIENT_EVENTS.START_GAME, (payload: { roomCode?: string }) => {
-    const { roomCode } = payload ?? {};
+  socket.on(CLIENT_EVENTS.START_GAME, (payload: { roomCode?: string; hostToken?: string }) => {
+    const { roomCode, hostToken } = payload ?? {};
     if (!roomCode) return;
 
     const normalizedCode = roomCode.toUpperCase();
@@ -150,14 +295,24 @@ export function registerLobbyHandlers(io: Server, socket: Socket): void {
       });
     }
 
-    // Allow host even if hostSocketId is '' (set during REST session creation)
-    // Update hostSocketId to this socket if it was empty
-    if (session.hostSocketId === '') {
-      session.hostSocketId = socket.id;
-    } else if (socket.id !== session.hostSocketId) {
+    if (!isHostAuthorized(session, socket.id, hostToken)) {
       return socket.emit(SERVER_EVENTS.ERROR, {
         code: ERROR_CODES.NOT_HOST,
         message: 'Only the host can start the game.',
+      });
+    }
+
+    if (session.status !== 'waiting') {
+      return;
+    }
+
+    session.hostSocketId = socket.id;
+    socket.join(normalizedCode);
+
+    if (session.tracks.length < 4) {
+      return socket.emit(SERVER_EVENTS.ERROR, {
+        code: ERROR_CODES.INVALID_INPUT,
+        message: 'Add at least 4 tracks before starting the game.',
       });
     }
 
@@ -188,9 +343,8 @@ export function registerLobbyHandlers(io: Server, socket: Socket): void {
     }
   });
 
-  // ── DISCONNECT ──────────────────────────────────────────────────────────────
-  socket.on('disconnect', () => {
-    // Find the session this socket belongs to by checking all socket rooms
+  // ── DISCONNECTING (rooms are still intact before Socket.io removes them) ───
+  socket.on('disconnecting', () => {
     const rooms = Array.from(socket.rooms).filter((r) => r !== socket.id);
     for (const roomCode of rooms) {
       const session = sessionStore.get(roomCode);
@@ -198,11 +352,14 @@ export function registerLobbyHandlers(io: Server, socket: Socket): void {
 
       const player = session.players.get(socket.id);
       if (player) {
-        player.connected = false;
         if (session.status === 'waiting') {
+          session.players.delete(socket.id);
           io.to(roomCode).emit(SERVER_EVENTS.LOBBY_UPDATED, {
             players: getPublicPlayers(session),
           });
+        } else if (session.status === 'in_progress') {
+          player.connected = false;
+          checkAllGuessed(session, io);
         }
       }
     }

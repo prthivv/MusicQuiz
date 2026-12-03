@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useReducer, ReactNode } from 'react';
-import { AppState, AppAction } from '../types';
+import { AppState, AppAction, PlaylistMeta } from '../types';
 
-// ── localStorage persistence helpers ─────────────────────────────────────────
+// ── localStorage / sessionStorage persistence helpers ────────────────────────
 
 function loadAuthFromStorage(): Pick<AppState, 'spotifyToken' | 'refreshToken' | 'tokenExpiresAt'> {
   try {
@@ -33,41 +33,86 @@ function clearAuthFromStorage() {
   } catch { /* ignore */ }
 }
 
+function loadRoomFromStorage(): Pick<AppState, 'roomCode' | 'role' | 'displayName' | 'hostToken' | 'selectedPlaylist'> {
+  try {
+    const rawRoom = sessionStorage.getItem('quizSession');
+    const rawPlaylist = sessionStorage.getItem('selectedPlaylist');
+    const parsedRoom = rawRoom ? JSON.parse(rawRoom) : {};
+    const parsedPlaylist: PlaylistMeta | null = rawPlaylist ? JSON.parse(rawPlaylist) : null;
+    return {
+      roomCode: typeof parsedRoom.roomCode === 'string' ? parsedRoom.roomCode : null,
+      role: parsedRoom.role === 'host' || parsedRoom.role === 'player' ? parsedRoom.role : null,
+      displayName: typeof parsedRoom.displayName === 'string' ? parsedRoom.displayName : null,
+      hostToken: typeof parsedRoom.hostToken === 'string' ? parsedRoom.hostToken : null,
+      selectedPlaylist: parsedPlaylist,
+    };
+  } catch {
+    return { roomCode: null, role: null, displayName: null, hostToken: null, selectedPlaylist: null };
+  }
+}
+
+function saveRoomToStorage(roomCode: string, role: 'host' | 'player', displayName: string, hostToken: string | null) {
+  try {
+    sessionStorage.setItem('quizSession', JSON.stringify({ roomCode, role, displayName, hostToken }));
+  } catch { /* ignore */ }
+}
+
+function clearRoomFromStorage() {
+  try {
+    sessionStorage.removeItem('quizSession');
+    sessionStorage.removeItem('selectedPlaylist');
+  } catch { /* ignore */ }
+}
+
 // ── Initial state ─────────────────────────────────────────────────────────────
 
-const initialState: AppState = {
+export const initialState: AppState = {
   ...loadAuthFromStorage(),
-  selectedPlaylist: null,
-  roomCode: null,
-  role: null,
-  displayName: null,
+  ...loadRoomFromStorage(),
   gameState: null,
   error: null,
+  sessionEndedReason: null,
 };
 
-function appReducer(state: AppState, action: AppAction): AppState {
+export function appReducer(state: AppState, action: AppAction): AppState {
   switch (action.type) {
     case 'SET_AUTH':
       saveAuthToStorage(action.token, action.refreshToken, action.expiresAt);
       return { ...state, spotifyToken: action.token, refreshToken: action.refreshToken, tokenExpiresAt: action.expiresAt };
     case 'CLEAR_AUTH':
       clearAuthFromStorage();
-      return { ...initialState, spotifyToken: null, refreshToken: null, tokenExpiresAt: null };
+      return { ...state, spotifyToken: null, refreshToken: null, tokenExpiresAt: null };
     case 'SET_PLAYLIST':
+      try {
+        sessionStorage.setItem('selectedPlaylist', JSON.stringify(action.playlist));
+      } catch { /* ignore */ }
       return { ...state, selectedPlaylist: action.playlist };
-    case 'SET_ROOM':
-      return { ...state, roomCode: action.roomCode, role: action.role, displayName: action.displayName };
+    case 'SET_ROOM': {
+      const hostToken = action.hostToken ?? null;
+      saveRoomToStorage(action.roomCode, action.role, action.displayName, hostToken);
+      return {
+        ...state,
+        roomCode: action.roomCode,
+        role: action.role,
+        displayName: action.displayName,
+        hostToken,
+        sessionEndedReason: null,
+      };
+    }
     case 'SET_GAME_STATE':
-      return { ...state, gameState: action.gameState };
+      return { ...state, gameState: action.gameState, sessionEndedReason: null };
     case 'UPDATE_PHASE':
       return { ...state, gameState: state.gameState ? { ...state.gameState, phase: action.phase } : state.gameState };
     case 'UPDATE_PLAYERS':
       return { ...state, gameState: state.gameState ? { ...state.gameState, players: action.players } : state.gameState };
+    case 'UPDATE_PLAYLISTS':
+      return { ...state, gameState: state.gameState ? { ...state.gameState, playlists: action.playlists } : state.gameState };
     case 'UPDATE_TIMER':
       return { ...state, gameState: state.gameState ? { ...state.gameState, remainingTime: action.remainingTime } : state.gameState };
     case 'SET_ROUND_STARTED':
       return {
         ...state,
+        error: null,
         gameState: state.gameState ? {
           ...state.gameState,
           phase: 'round',
@@ -78,22 +123,27 @@ function appReducer(state: AppState, action: AppAction): AppState {
           correctAnswer: null,
           roundScores: {},
           myGuessSubmitted: false,
+          myGuessCorrect: null,
+          myRoundPoints: null,
         } : state.gameState,
       };
     case 'SET_ROUND_ENDED':
       return {
         ...state,
+        error: null,
         gameState: state.gameState ? {
           ...state.gameState,
           phase: 'round_results',
           correctAnswer: action.correctAnswer,
           roundScores: action.roundScores,
           leaderboard: action.leaderboard,
+          autoAdvanceSeconds: action.autoAdvanceSeconds,
         } : state.gameState,
       };
     case 'SET_FINAL_RESULTS':
       return {
         ...state,
+        error: null,
         gameState: state.gameState ? {
           ...state.gameState,
           phase: 'final_results',
@@ -102,11 +152,68 @@ function appReducer(state: AppState, action: AppAction): AppState {
         } : state.gameState,
       };
     case 'SET_GUESS_SUBMITTED':
-      return { ...state, gameState: state.gameState ? { ...state.gameState, myGuessSubmitted: true } : state.gameState };
+      return {
+        ...state,
+        gameState: state.gameState
+          ? {
+              ...state.gameState,
+              myGuessSubmitted: true,
+              myGuessCorrect: action.isCorrect ?? null,
+              myRoundPoints: action.pointsAwarded ?? null,
+            }
+          : state.gameState,
+      };
+    case 'SET_GAME_RESET':
+      return {
+        ...state,
+        error: null,
+        gameState: state.gameState
+          ? {
+              ...state.gameState,
+              phase: 'lobby',
+              players: action.players,
+              currentRound: 0,
+              remainingTime: 0,
+              previewUrl: null,
+              options: null,
+              correctAnswer: null,
+              roundScores: {},
+              leaderboard: [],
+              myGuessSubmitted: false,
+              myGuessCorrect: null,
+              myRoundPoints: null,
+              winners: [],
+            }
+          : state.gameState,
+      };
+    case 'UPDATE_CONFIG':
+      return {
+        ...state,
+        gameState: state.gameState
+          ? {
+              ...state.gameState,
+              totalRounds: action.config.totalRounds,
+              roundTimeLimit: action.config.timeLimit,
+            }
+          : state.gameState,
+      };
     case 'SET_ERROR':
       return { ...state, error: action.error };
+    case 'SET_SESSION_ENDED':
+      return { ...state, sessionEndedReason: action.reason };
     case 'RESET_SESSION':
-      return { ...state, roomCode: null, role: null, displayName: null, gameState: null, selectedPlaylist: null, error: null };
+      clearRoomFromStorage();
+      return {
+        ...state,
+        roomCode: null,
+        role: null,
+        displayName: null,
+        hostToken: null,
+        gameState: null,
+        selectedPlaylist: null,
+        error: null,
+        sessionEndedReason: null,
+      };
     default:
       return state;
   }

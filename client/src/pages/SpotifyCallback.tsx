@@ -38,7 +38,7 @@ export default function SpotifyCallback() {
           refreshToken: data.refreshToken ?? '',
           expiresAt: data.expiresAt,
         });
-        navigate('/host/playlists', { replace: true });
+        navigate('/', { replace: true });
       })
       .catch(() => {
         dispatch({ type: 'CLEAR_AUTH' });

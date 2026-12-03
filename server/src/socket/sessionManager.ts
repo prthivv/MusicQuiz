@@ -19,20 +19,24 @@ export function generateRoomCode(): string {
 
 function createSession(
   hostSocketId: string,
+  hostToken: string,
   config: SessionConfig,
   playlist: PlaylistMeta,
   tracks: Track[],
   spotifyAccessToken: string,
   spotifyRefreshToken: string,
   tokenExpiresAt: number,
+  playlists: PlaylistMeta[] = [],
 ): Session {
   const roomCode = generateRoomCode();
   const session: Session = {
     roomCode,
     hostSocketId,
+    hostToken,
     status: 'waiting',
     config,
     playlist,
+    playlists: playlists.length > 0 ? playlists : playlist.id ? [playlist] : [],
     tracks,
     playedTrackIds: new Set(),
     players: new Map(),
@@ -50,7 +54,22 @@ function getSession(roomCode: string): Session | undefined {
   return sessions.get(roomCode);
 }
 
+export function clearSessionTimers(session: Session): void {
+  if (session.currentRound?.timerHandle) {
+    clearInterval(session.currentRound.timerHandle);
+    session.currentRound.timerHandle = null;
+  }
+  if (session.nextRoundTimerHandle) {
+    clearTimeout(session.nextRoundTimerHandle);
+    session.nextRoundTimerHandle = null;
+  }
+}
+
 function deleteSession(roomCode: string): void {
+  const session = sessions.get(roomCode);
+  if (session) {
+    clearSessionTimers(session);
+  }
   sessions.delete(roomCode);
 }
 
@@ -65,6 +84,7 @@ function cleanup(io: any): void {
   const now = Date.now();
   for (const [roomCode, session] of sessions) {
     if (now - session.lastActivityAt > SESSION_TTL_MS) {
+      clearSessionTimers(session);
       io.to(session.roomCode).emit(SERVER_EVENTS.SESSION_ENDED, { reason: 'timeout' });
       sessions.delete(roomCode);
     }
@@ -73,7 +93,7 @@ function cleanup(io: any): void {
 
 function findSessionBySocketId(socketId: string): { session: Session; roomCode: string } | undefined {
   for (const [roomCode, session] of sessions) {
-    if (session.players.has(socketId)) {
+    if (session.players.has(socketId) || session.hostSocketId === socketId) {
       return { session, roomCode };
     }
   }
@@ -91,5 +111,5 @@ export const sessionStore = {
 export { findSessionBySocketId };
 
 export function startCleanupInterval(io: any): void {
-  setInterval(() => cleanup(io), 10 * 60 * 1000);
+  setInterval(() => cleanup(io), 10 * 60 * 1000).unref();
 }

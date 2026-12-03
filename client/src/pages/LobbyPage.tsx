@@ -1,15 +1,121 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { socket, connectSocket } from '../socket/socketClient';
-import { PublicPlayer } from '../types';
+import { GameMode, PlaylistMeta } from '../types';
+import { extractPlaylistId } from './PlaylistSelectPage';
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001';
+
+interface LoadedTrack {
+  id: string;
+  title: string;
+  artist: string;
+  previewUrl: string | null;
+  imageUrl?: string | null;
+}
+
+interface AddedPlaylist {
+  playlist: PlaylistMeta;
+  tracks: LoadedTrack[];
+}
+
+function getStorageKey(roomCode: string | null): string {
+  return `roomPlaylists_${roomCode ?? 'default'}`;
+}
+
+function loadSavedPlaylists(roomCode: string | null): AddedPlaylist[] {
+  try {
+    const raw = sessionStorage.getItem(getStorageKey(roomCode));
+    return raw ? (JSON.parse(raw) as AddedPlaylist[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function mergeUniqueTracks(entries: AddedPlaylist[]): LoadedTrack[] {
+  const seen = new Set<string>();
+  const combined: LoadedTrack[] = [];
+  for (const entry of entries) {
+    for (const t of entry.tracks) {
+      if (!seen.has(t.id)) {
+        seen.add(t.id);
+        combined.push(t);
+      }
+    }
+  }
+  return combined;
+}
 
 export default function LobbyPage() {
   const { state, dispatch } = useAppContext();
   const navigate = useNavigate();
+
+  // Room & player join state
   const [startError, setStartError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [hostPlayerName, setHostPlayerName] = useState('');
+  const [joinError, setJoinError] = useState<string | null>(null);
 
+  // Playlist builder state (persisted per roomCode so Next Game keeps them)
+  const [addedPlaylists, setAddedPlaylists] = useState<AddedPlaylist[]>(() =>
+    loadSavedPlaylists(state.roomCode)
+  );
+  const [input, setInput] = useState('');
+  const [loadingPlaylist, setLoadingPlaylist] = useState(false);
+  const [playlistError, setPlaylistError] = useState<string | null>(null);
+
+  // User Spotify playlists (if logged in)
+  const [userPlaylists, setUserPlaylists] = useState<PlaylistMeta[]>([]);
+  const [loadingUserPlaylists, setLoadingUserPlaylists] = useState(false);
+
+  // Config state
+  const combinedTracks = mergeUniqueTracks(addedPlaylists);
+  const maxRounds = Math.max(1, combinedTracks.length);
+  const [rounds, setRounds] = useState<number>(() =>
+    state.gameState?.totalRounds || Math.min(10, maxRounds)
+  );
+  const [timeLimit, setTimeLimit] = useState<number>(() =>
+    state.gameState?.roundTimeLimit || 30
+  );
+  const [mode, setMode] = useState<GameMode>('free_text');
+  const didInitTracksRef = useRef(combinedTracks.length > 0);
+
+  const players = state.gameState?.players ?? [];
+  const hostIsPlaying = Boolean(
+    state.displayName &&
+      state.displayName !== 'Host' &&
+      players.some((p) => p.displayName === state.displayName)
+  );
+
+  // Save added playlists to sessionStorage whenever they change
+  useEffect(() => {
+    if (!state.roomCode) return;
+    try {
+      sessionStorage.setItem(getStorageKey(state.roomCode), JSON.stringify(addedPlaylists));
+    } catch { /* ignore */ }
+  }, [addedPlaylists, state.roomCode]);
+
+  // Sync playlists + config to server whenever they change
+  useEffect(() => {
+    if (!state.roomCode || !state.hostToken) return;
+
+    const validRounds = Math.min(maxRounds, Math.max(1, Math.floor(rounds) || 1));
+    const validTime = Math.min(60, Math.max(5, Math.floor(timeLimit) || 30));
+
+    fetch(`${API_BASE_URL}/api/sessions/${state.roomCode}/setup`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        hostToken: state.hostToken,
+        playlists: addedPlaylists.map((a) => a.playlist),
+        tracks: combinedTracks,
+        config: { totalRounds: validRounds, timeLimit: validTime, mode },
+      }),
+    }).catch(() => { /* ignore transient network errors */ });
+  }, [state.roomCode, state.hostToken, addedPlaylists, combinedTracks.length, rounds, timeLimit, mode, maxRounds]);
+
+  // Socket connection & host join
   useEffect(() => {
     if (!state.roomCode || state.role !== 'host') {
       navigate('/', { replace: true });
@@ -18,40 +124,237 @@ export default function LobbyPage() {
 
     connectSocket();
 
-    function onLobbyUpdated({ players }: { players: PublicPlayer[] }) {
-      dispatch({ type: 'UPDATE_PLAYERS', players });
+    function joinAsHost() {
+      socket.emit('HOST_JOIN', {
+        roomCode: state.roomCode,
+        hostToken: state.hostToken,
+      });
     }
 
-    function onGameStarted() {
-      navigate('/game');
+    if (socket.connected) {
+      joinAsHost();
     }
 
-    function onSessionEnded() {
-      navigate('/');
-    }
-
-    function onError({ code }: { code: string; message: string }) {
-      if (code === 'INSUFFICIENT_PLAYERS') {
-        setStartError('Need at least one player to start the game.');
+    function onSessionJoined({ displayName }: { displayName?: string }) {
+      if (displayName && displayName !== 'Host' && state.roomCode) {
+        setJoinError(null);
+        dispatch({
+          type: 'SET_ROOM',
+          roomCode: state.roomCode,
+          role: 'host',
+          displayName,
+          hostToken: state.hostToken,
+        });
       }
     }
 
-    socket.on('LOBBY_UPDATED', onLobbyUpdated);
-    socket.on('GAME_STARTED', onGameStarted);
-    socket.on('SESSION_ENDED', onSessionEnded);
+    function onError({ code, message }: { code: string; message: string }) {
+      if (code === 'INSUFFICIENT_PLAYERS') {
+        setStartError('Need at least one player to start the game.');
+      } else if (code === 'NAME_TAKEN' || code === 'INVALID_INPUT') {
+        if (message.toLowerCase().includes('track')) {
+          setStartError(message);
+        } else {
+          setJoinError(message || 'Could not join as player.');
+        }
+      } else if (code === 'ROOM_NOT_FOUND') {
+        dispatch({ type: 'RESET_SESSION' });
+        navigate('/', { replace: true });
+      } else {
+        setStartError(message || 'An error occurred.');
+      }
+    }
+
+    socket.on('connect', joinAsHost);
+    socket.on('SESSION_JOINED', onSessionJoined);
     socket.on('ERROR', onError);
 
     return () => {
-      socket.off('LOBBY_UPDATED', onLobbyUpdated);
-      socket.off('GAME_STARTED', onGameStarted);
-      socket.off('SESSION_ENDED', onSessionEnded);
+      socket.off('connect', joinAsHost);
+      socket.off('SESSION_JOINED', onSessionJoined);
       socket.off('ERROR', onError);
     };
-  }, [state.roomCode, state.role, dispatch, navigate]);
+  }, [state.roomCode, state.role, state.hostToken, dispatch, navigate]);
+
+  useEffect(() => {
+    if (state.gameState?.phase === 'round') {
+      navigate('/game');
+    }
+  }, [state.gameState?.phase, navigate]);
+
+  useEffect(() => {
+    if (state.sessionEndedReason) {
+      dispatch({ type: 'RESET_SESSION' });
+      navigate('/', { replace: true });
+    }
+  }, [state.sessionEndedReason, dispatch, navigate]);
+
+  // Fetch user's Spotify playlists if logged in
+  const fetchWithAuthRefresh = useCallback(
+    async (url: string) => {
+      if (!state.spotifyToken) return null;
+      let res = await fetch(url, {
+        headers: { Authorization: `Bearer ${state.spotifyToken}` },
+      });
+      if (res.status === 401 && state.refreshToken) {
+        const refreshRes = await fetch(`${API_BASE_URL}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken: state.refreshToken }),
+        });
+        if (refreshRes.ok) {
+          const refreshed = (await refreshRes.json()) as { accessToken: string; expiresAt: number };
+          dispatch({
+            type: 'SET_AUTH',
+            token: refreshed.accessToken,
+            refreshToken: state.refreshToken,
+            expiresAt: refreshed.expiresAt,
+          });
+          res = await fetch(url, {
+            headers: { Authorization: `Bearer ${refreshed.accessToken}` },
+          });
+        } else {
+          dispatch({ type: 'CLEAR_AUTH' });
+          return null;
+        }
+      }
+      return res;
+    },
+    [state.spotifyToken, state.refreshToken, dispatch]
+  );
+
+  useEffect(() => {
+    if (!state.spotifyToken) return;
+    setLoadingUserPlaylists(true);
+    fetchWithAuthRefresh(`${API_BASE_URL}/api/playlists`)
+      .then((res) => (res && res.ok ? res.json() : null))
+      .then((data: { playlists?: PlaylistMeta[] } | null) => {
+        if (data?.playlists) setUserPlaylists(data.playlists);
+      })
+      .catch(() => {})
+      .finally(() => setLoadingUserPlaylists(false));
+  }, [state.spotifyToken, fetchWithAuthRefresh]);
+
+  function addLoadedPlaylist(playlist: PlaylistMeta, tracks: LoadedTrack[]) {
+    setAddedPlaylists((prev) => {
+      if (prev.some((p) => p.playlist.id === playlist.id)) {
+        setPlaylistError(`"${playlist.name}" is already added.`);
+        return prev;
+      }
+      const next = [...prev, { playlist, tracks }];
+      const nextTracks = mergeUniqueTracks(next);
+      if (!didInitTracksRef.current) {
+        didInitTracksRef.current = true;
+        setRounds(Math.min(10, nextTracks.length));
+      } else if (rounds > nextTracks.length) {
+        setRounds(nextTracks.length);
+      }
+      return next;
+    });
+  }
+
+  async function handleLookup() {
+    setPlaylistError(null);
+    const id = extractPlaylistId(input);
+    if (!id) {
+      setPlaylistError('Paste a Spotify playlist link (e.g. https://open.spotify.com/playlist/...)');
+      return;
+    }
+    if (addedPlaylists.some((p) => p.playlist.id === id)) {
+      setPlaylistError('This playlist is already added.');
+      return;
+    }
+
+    setLoadingPlaylist(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/public/playlist/${id}`);
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok) {
+        setPlaylistError((data.message as string) ?? 'Could not load playlist. Make sure it is public.');
+        setLoadingPlaylist(false);
+        return;
+      }
+      const playlist = data.playlist as PlaylistMeta;
+      const tracks = data.tracks as LoadedTrack[];
+      if (!playlist || !tracks) {
+        setPlaylistError('Unexpected response from server.');
+        setLoadingPlaylist(false);
+        return;
+      }
+      addLoadedPlaylist(playlist, tracks);
+      setInput('');
+    } catch {
+      setPlaylistError('Network error. Check your connection and try again.');
+    }
+    setLoadingPlaylist(false);
+  }
+
+  async function handleSelectUserPlaylist(pl: PlaylistMeta) {
+    if (addedPlaylists.some((p) => p.playlist.id === pl.id)) return;
+    setLoadingPlaylist(true);
+    setPlaylistError(null);
+    try {
+      const res = await fetchWithAuthRefresh(`${API_BASE_URL}/api/playlists/${pl.id}/tracks`);
+      if (!res || !res.ok) throw new Error('Failed to load playlist tracks.');
+      const data = (await res.json()) as { tracks: LoadedTrack[] };
+      addLoadedPlaylist(pl, data.tracks ?? []);
+    } catch (err: unknown) {
+      setPlaylistError(err instanceof Error ? err.message : 'Could not load playlist tracks.');
+    } finally {
+      setLoadingPlaylist(false);
+    }
+  }
+
+  function handleRemovePlaylist(id: string) {
+    setAddedPlaylists((prev) => {
+      const next = prev.filter((p) => p.playlist.id !== id);
+      const nextCount = mergeUniqueTracks(next).length;
+      if (nextCount > 0 && rounds > nextCount) {
+        setRounds(nextCount);
+      }
+      return next;
+    });
+    setPlaylistError(null);
+  }
+
+  function handleJoinAsPlayer(e: React.FormEvent) {
+    e.preventDefault();
+    setJoinError(null);
+    const trimmed = hostPlayerName.trim();
+    if (!trimmed || trimmed.length > 20) {
+      setJoinError('Display name must be 1–20 characters.');
+      return;
+    }
+    socket.emit('JOIN_SESSION', {
+      roomCode: state.roomCode,
+      displayName: trimmed,
+    });
+  }
 
   function handleStartGame() {
     setStartError(null);
-    socket.emit('START_GAME', { roomCode: state.roomCode });
+    if (combinedTracks.length < 4) {
+      setStartError('Add at least 4 tracks before starting the game.');
+      return;
+    }
+    socket.emit('START_GAME', {
+      roomCode: state.roomCode,
+      hostToken: state.hostToken,
+    });
+  }
+
+  function handleCancelGame() {
+    if (state.roomCode) {
+      try {
+        sessionStorage.removeItem(getStorageKey(state.roomCode));
+      } catch { /* ignore */ }
+    }
+    socket.emit('END_SESSION', {
+      roomCode: state.roomCode,
+      hostToken: state.hostToken,
+    });
+    dispatch({ type: 'RESET_SESSION' });
+    navigate('/');
   }
 
   function handleCopyCode() {
@@ -62,70 +365,294 @@ export default function LobbyPage() {
     }
   }
 
-  const players = state.gameState?.players ?? [];
+  const canStart = players.length > 0 && combinedTracks.length >= 4;
 
   return (
-    <div className="min-h-screen bg-gray-900 px-4 py-8">
-      <div className="max-w-lg mx-auto">
-        <div className="text-center mb-8">
-          <h1 className="text-2xl font-bold text-white mb-6">Game Lobby</h1>
+    <div className="min-h-screen bg-neutral-950 px-4 py-8">
+      <div className="max-w-5xl mx-auto animate-fade-in">
+        <div className="mb-6">
+          <h1 className="text-2xl font-bold tracking-tight text-white">Game Lobby</h1>
+          <p className="text-neutral-400 text-sm mt-1">
+            Share the room code so players can join while you add playlists and configure rounds
+          </p>
+        </div>
 
-          <div className="bg-gray-800 rounded-xl p-6 mb-6">
-            <p className="text-gray-400 text-sm mb-2">Room Code</p>
-            <div className="flex items-center justify-center gap-3">
-              <span className="text-5xl font-bold text-green-400 tracking-widest">
-                {state.roomCode}
-              </span>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left column: Playlists + Settings */}
+          <div className="lg:col-span-7 space-y-5">
+            {/* Add Playlists */}
+            <div className="bg-neutral-900 border border-white/10 rounded-2xl p-5 space-y-4">
+              <div>
+                <h2 className="text-white text-sm font-semibold mb-2">
+                  {addedPlaylists.length > 0 ? 'Add Another Spotify Playlist' : 'Add Spotify Playlists'}
+                </h2>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={input}
+                    onChange={(e) => { setInput(e.target.value); setPlaylistError(null); }}
+                    onKeyDown={(e) => e.key === 'Enter' && !loadingPlaylist && input.trim() && handleLookup()}
+                    placeholder="https://open.spotify.com/playlist/..."
+                    className="flex-1 bg-neutral-800 border border-white/10 text-white rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-green-500 transition-colors placeholder:text-neutral-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleLookup}
+                    disabled={loadingPlaylist || !input.trim()}
+                    className="bg-neutral-800 hover:bg-neutral-700 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed border border-white/10 text-white font-semibold px-4 py-2.5 rounded-xl text-sm transition-all whitespace-nowrap"
+                  >
+                    {loadingPlaylist ? 'Adding...' : '+ Add'}
+                  </button>
+                </div>
+              </div>
+
+              {playlistError && (
+                <div className="bg-red-500/10 border border-red-500/30 text-red-300 rounded-xl px-4 py-2.5 text-sm animate-pop-in">
+                  {playlistError}
+                </div>
+              )}
+
+              {addedPlaylists.length > 0 ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between text-xs uppercase tracking-wider">
+                    <span className="text-neutral-400 font-medium">
+                      Added Playlists ({addedPlaylists.length})
+                    </span>
+                    <span className="text-green-400 font-semibold tabular-nums">
+                      {combinedTracks.length} unique tracks
+                    </span>
+                  </div>
+                  <ul className="space-y-2">
+                    {addedPlaylists.map(({ playlist, tracks }) => (
+                      <li
+                        key={playlist.id}
+                        className="flex items-center gap-3 bg-neutral-800/80 border border-white/5 rounded-xl p-2.5 animate-fade-in"
+                      >
+                        {playlist.imageUrl ? (
+                          <img
+                            src={playlist.imageUrl}
+                            alt={playlist.name}
+                            className="w-11 h-11 rounded-lg object-cover flex-shrink-0"
+                          />
+                        ) : (
+                          <div className="w-11 h-11 bg-neutral-700 rounded-lg flex items-center justify-center flex-shrink-0">
+                            🎵
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="text-white text-sm font-semibold truncate">{playlist.name}</p>
+                          <p className="text-neutral-400 text-xs">{tracks.length} tracks</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePlaylist(playlist.id)}
+                          className="text-neutral-500 hover:text-red-400 px-2 py-1 text-sm font-bold transition-colors"
+                          title="Remove playlist"
+                        >
+                          ✕
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <p className="text-neutral-500 text-xs">
+                  Paste any public Spotify playlist URL to start adding songs.
+                </p>
+              )}
+
+              {/* Logged-in user's Spotify playlists */}
+              {state.spotifyToken && !loadingUserPlaylists && userPlaylists.length > 0 && (
+                <div className="pt-2 border-t border-white/10">
+                  <p className="text-neutral-400 text-xs font-medium mb-2">Your Spotify Playlists</p>
+                  <ul className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                    {userPlaylists.map((pl) => {
+                      const alreadyAdded = addedPlaylists.some((a) => a.playlist.id === pl.id);
+                      return (
+                        <li key={pl.id}>
+                          <button
+                            type="button"
+                            disabled={loadingPlaylist || alreadyAdded}
+                            onClick={() => handleSelectUserPlaylist(pl)}
+                            className="w-full flex items-center gap-2.5 bg-neutral-800/60 hover:bg-neutral-800 disabled:opacity-50 border border-white/5 rounded-xl p-2 text-left transition-colors"
+                          >
+                            {pl.imageUrl ? (
+                              <img src={pl.imageUrl} alt={pl.name} className="w-9 h-9 rounded-lg object-cover flex-shrink-0" />
+                            ) : (
+                              <div className="w-9 h-9 bg-neutral-700 rounded-lg flex items-center justify-center flex-shrink-0 text-sm">🎵</div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="text-white text-xs font-medium truncate">{pl.name}</p>
+                              <p className="text-neutral-500 text-[11px]">{pl.trackCount} tracks</p>
+                            </div>
+                            <span className="text-green-400 text-xs font-semibold pr-1">
+                              {alreadyAdded ? 'Added ✓' : '+ Add'}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </div>
+
+            {/* Round Settings */}
+            <div className="bg-neutral-900 border border-white/10 rounded-2xl p-5 space-y-4">
+              <h2 className="text-white text-sm font-semibold">Game Settings</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-neutral-300 text-xs font-medium mb-1.5">
+                    Rounds (1 – {maxRounds})
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={maxRounds}
+                    value={rounds}
+                    onChange={(e) => setRounds(Math.max(1, Math.min(maxRounds, Number(e.target.value) || 1)))}
+                    className="w-full bg-neutral-800 border border-white/10 text-white rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-green-500 tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-neutral-300 text-xs font-medium mb-1.5">
+                    Time Limit (5 – 60s)
+                  </label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={60}
+                    value={timeLimit}
+                    onChange={(e) => setTimeLimit(Math.max(5, Math.min(60, Number(e.target.value) || 30)))}
+                    className="w-full bg-neutral-800 border border-white/10 text-white rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-green-500 tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-neutral-300 text-xs font-medium mb-1.5">Game Mode</label>
+                <div className="grid grid-cols-2 gap-2 bg-neutral-950 p-1 rounded-xl border border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setMode('free_text')}
+                    className={`py-2 rounded-lg text-xs font-semibold transition-all ${
+                      mode === 'free_text' ? 'bg-green-500 text-black' : 'text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    Free Text
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMode('mcq')}
+                    className={`py-2 rounded-lg text-xs font-semibold transition-all ${
+                      mode === 'mcq' ? 'bg-green-500 text-black' : 'text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    Multiple Choice
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right column: Room Code + Play Along + Players + Start */}
+          <div className="lg:col-span-5 space-y-5">
+            <div className="bg-neutral-900 border border-white/10 rounded-2xl p-5 text-center">
+              <p className="text-neutral-400 text-xs uppercase tracking-widest mb-2">Room Code</p>
+              <div className="flex items-center justify-center gap-3">
+                <span className="text-4xl font-bold text-green-400 tracking-[0.2em] tabular-nums">
+                  {state.roomCode}
+                </span>
+                <button
+                  onClick={handleCopyCode}
+                  className="text-neutral-400 hover:text-white transition-colors px-2.5 py-1.5 rounded-lg bg-neutral-800 border border-white/10 text-xs font-medium"
+                  title="Copy code"
+                >
+                  {copied ? 'Copied ✓' : 'Copy'}
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-neutral-900 border border-white/10 rounded-2xl p-5">
+              <h2 className="text-white text-sm font-semibold mb-2">Play Along?</h2>
+              {hostIsPlaying ? (
+                <p className="text-green-400 text-sm font-medium animate-pop-in">
+                  ✓ Joined as {state.displayName}
+                </p>
+              ) : (
+                <form onSubmit={handleJoinAsPlayer} className="space-y-2.5">
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={hostPlayerName}
+                      onChange={(e) => { setHostPlayerName(e.target.value.slice(0, 20)); setJoinError(null); }}
+                      placeholder="Your display name"
+                      maxLength={20}
+                      className="flex-1 bg-neutral-800 border border-white/10 text-white rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-green-500 transition-colors"
+                    />
+                    <button
+                      type="submit"
+                      className="bg-neutral-800 hover:bg-neutral-700 active:scale-[0.98] border border-white/10 text-white font-semibold px-3.5 py-2 rounded-xl text-sm transition-all"
+                    >
+                      Join
+                    </button>
+                  </div>
+                  {joinError && <p className="text-red-400 text-xs">{joinError}</p>}
+                </form>
+              )}
+            </div>
+
+            <div className="bg-neutral-900 border border-white/10 rounded-2xl p-5">
+              <h2 className="text-white text-sm font-semibold mb-3">
+                Players ({players.length})
+              </h2>
+              {players.length === 0 ? (
+                <p className="text-neutral-500 text-sm text-center py-3">
+                  Waiting for players to join...
+                </p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {players.map((player) => (
+                    <li
+                      key={player.displayName}
+                      className="flex items-center gap-2.5 text-white text-sm py-1.5 px-2.5 rounded-lg bg-neutral-800/40 animate-fade-in"
+                    >
+                      <span className={`w-2 h-2 rounded-full ${player.connected ? 'bg-green-500' : 'bg-neutral-600'}`} />
+                      {player.displayName}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {startError && (
+              <div className="bg-red-500/10 border border-red-500/30 text-red-200 rounded-xl px-4 py-3 text-sm">
+                {startError}
+              </div>
+            )}
+
+            <div className="space-y-2.5">
               <button
-                onClick={handleCopyCode}
-                className="text-gray-400 hover:text-white transition-colors p-2"
-                title="Copy code"
+                onClick={handleStartGame}
+                disabled={!canStart}
+                className="w-full bg-green-500 hover:bg-green-400 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed text-black font-semibold py-3 rounded-full transition-all"
               >
-                {copied ? '✓' : '📋'}
+                {combinedTracks.length < 4
+                  ? 'Add at least 4 tracks to start'
+                  : players.length === 0
+                    ? 'Waiting for players...'
+                    : 'Start Game'}
+              </button>
+              <button
+                type="button"
+                onClick={handleCancelGame}
+                className="w-full text-neutral-500 hover:text-neutral-300 text-sm py-2 transition-colors"
+              >
+                Cancel Game
               </button>
             </div>
-            <p className="text-gray-500 text-sm mt-3">Share this code with your players</p>
           </div>
         </div>
-
-        <div className="bg-gray-800 rounded-xl p-5 mb-6">
-          <h2 className="text-white font-semibold mb-3">
-            Players ({players.length})
-          </h2>
-          {players.length === 0 ? (
-            <p className="text-gray-500 text-sm text-center py-4">
-              Waiting for players to join...
-            </p>
-          ) : (
-            <ul className="space-y-2">
-              {players.map((player) => (
-                <li
-                  key={player.displayName}
-                  className="flex items-center gap-3 text-white py-2 border-b border-gray-700 last:border-0"
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full ${player.connected ? 'bg-green-500' : 'bg-gray-500'}`}
-                  />
-                  {player.displayName}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        {startError && (
-          <div className="bg-red-900 border border-red-500 text-red-200 rounded-lg px-4 py-3 text-sm mb-4">
-            {startError}
-          </div>
-        )}
-
-        <button
-          onClick={handleStartGame}
-          disabled={players.length === 0}
-          className="w-full bg-green-500 hover:bg-green-400 disabled:opacity-50 disabled:cursor-not-allowed text-black font-bold py-3 rounded-full transition-colors"
-        >
-          Start Game
-        </button>
       </div>
     </div>
   );

@@ -21,7 +21,7 @@ export const config = {
   },
   server: {
     port: parseInt(optionalEnv('PORT', '3001'), 10),
-    frontendUrl: requireEnv('FRONTEND_URL'),
+    frontendUrl: requireEnv('FRONTEND_URL').replace(/\/+$/, ''),
   },
   session: {
     ttlMs: parseInt(optionalEnv('SESSION_TTL_MS', '7200000'), 10),

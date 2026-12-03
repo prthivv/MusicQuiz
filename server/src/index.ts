@@ -10,17 +10,24 @@ import { startCleanupInterval } from './socket/sessionManager';
 const app = express();
 const httpServer = createServer(app);
 
+const allowedOrigins =
+  process.env.NODE_ENV !== 'production'
+    ? [config.server.frontendUrl, 'http://localhost:5173', 'http://127.0.0.1:5173']
+    : [config.server.frontendUrl];
+
 const io = new Server(httpServer, {
   cors: {
-    origin: config.server.frontendUrl,
+    origin: allowedOrigins,
     methods: ['GET', 'POST'],
     credentials: true,
   },
 });
 
+app.set('io', io);
+
 // Middleware
-app.use(cors({ origin: config.server.frontendUrl, credentials: true }));
-app.use(express.json());
+app.use(cors({ origin: allowedOrigins, credentials: true }));
+app.use(express.json({ limit: '2mb' }));
 
 // Health check (required for Fly.io)
 app.get('/health', (_req, res) => {

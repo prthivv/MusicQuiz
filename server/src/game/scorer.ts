@@ -1,5 +1,3 @@
-import { Track, GameMode } from '../types';
-
 function normalize(s: string): string {
   return s.trim().toLowerCase();
 }
@@ -17,8 +15,12 @@ export function scoreFreeText(
   remainingTime: number,
   timeLimit: number
 ): number {
-  const titleMatch = normalize(guessTitle) === normalize(correctTitle);
-  const artistMatch = normalize(guessArtist) === normalize(correctArtist);
+  if (remainingTime <= 0 || timeLimit <= 0) return 0;
+
+  const normCorrectTitle = normalize(correctTitle);
+  const normCorrectArtist = normalize(correctArtist);
+  const titleMatch = normCorrectTitle.length > 0 && normalize(guessTitle) === normCorrectTitle;
+  const artistMatch = normCorrectArtist.length > 0 && normalize(guessArtist) === normCorrectArtist;
 
   let basePoints = 0;
   if (titleMatch && artistMatch) basePoints = 1000;
@@ -37,6 +39,7 @@ export function scoreMCQ(
   remainingTime: number,
   timeLimit: number
 ): number {
+  if (remainingTime <= 0 || timeLimit <= 0) return 0;
   const basePoints = isCorrect ? 1000 : 0;
   return Math.floor(basePoints * (remainingTime / timeLimit));
 }

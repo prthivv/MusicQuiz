@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
 import { config } from '../config';
+import { refreshAccessToken } from '../spotify/client';
 
 const router = Router();
 
@@ -32,7 +33,7 @@ setInterval(() => {
   for (const [token, entry] of pendingTokens) {
     if (now > entry.entryExpiresAt) pendingTokens.delete(token);
   }
-}, 5 * 60 * 1000);
+}, 5 * 60 * 1000).unref();
 
 // ── GET /auth/login ───────────────────────────────────────────────────────────
 
@@ -139,6 +140,23 @@ router.post('/token', (req: Request, res: Response) => {
     refreshToken: entry.refreshToken,
     expiresAt: entry.expiresAt,
   });
+});
+
+// ── POST /auth/refresh ────────────────────────────────────────────────────────
+
+router.post('/refresh', async (req: Request, res: Response) => {
+  const { refreshToken } = req.body as { refreshToken?: string };
+
+  if (!refreshToken) {
+    return res.status(400).json({ error: 'invalid_refresh_token' });
+  }
+
+  try {
+    const refreshed = await refreshAccessToken(refreshToken);
+    return res.status(200).json(refreshed);
+  } catch {
+    return res.status(401).json({ error: 'refresh_failed' });
+  }
 });
 
 export default router;

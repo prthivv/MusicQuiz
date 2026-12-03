@@ -22,6 +22,7 @@ export interface Track {
   title: string;
   artist: string;           // primary artist name
   previewUrl: string | null;
+  imageUrl?: string | null;
 }
 
 export interface MCQOption {
@@ -67,13 +68,16 @@ export interface RoundState {
 export interface Session {
   roomCode: string;
   hostSocketId: string;
+  hostToken: string;
   status: SessionStatus;
   config: SessionConfig;
   playlist: PlaylistMeta;
+  playlists: PlaylistMeta[];
   tracks: Track[];
   playedTrackIds: Set<string>;
   players: Map<string, Player>;   // socketId → Player
   currentRound: RoundState | null;
+  nextRoundTimerHandle?: ReturnType<typeof setTimeout> | null;
   spotifyAccessToken: string;
   spotifyRefreshToken: string;
   tokenExpiresAt: number;         // unix ms
@@ -82,6 +86,7 @@ export interface Session {
 
 // Client → Server events
 export const CLIENT_EVENTS = {
+  HOST_JOIN: 'HOST_JOIN',
   JOIN_SESSION: 'JOIN_SESSION',
   REJOIN_SESSION: 'REJOIN_SESSION',
   START_GAME: 'START_GAME',
@@ -90,12 +95,17 @@ export const CLIENT_EVENTS = {
   NEXT_ROUND: 'NEXT_ROUND',
   VIEW_FINAL_RESULTS: 'VIEW_FINAL_RESULTS',
   LEAVE_SESSION: 'LEAVE_SESSION',
+  END_SESSION: 'END_SESSION',
+  RESET_FOR_NEXT_GAME: 'RESET_FOR_NEXT_GAME',
 } as const;
 
 // Server → Client events
 export const SERVER_EVENTS = {
   SESSION_JOINED: 'SESSION_JOINED',
   LOBBY_UPDATED: 'LOBBY_UPDATED',
+  PLAYLISTS_UPDATED: 'PLAYLISTS_UPDATED',
+  CONFIG_UPDATED: 'CONFIG_UPDATED',
+  GAME_RESET: 'GAME_RESET',
   GAME_STARTED: 'GAME_STARTED',
   ROUND_STARTED: 'ROUND_STARTED',
   TIMER_TICK: 'TIMER_TICK',
@@ -118,6 +128,7 @@ export const ERROR_CODES = {
   ROUND_EXPIRED: 'ROUND_EXPIRED',
   NOT_HOST: 'NOT_HOST',
   INSUFFICIENT_PLAYERS: 'INSUFFICIENT_PLAYERS',
+  INVALID_INPUT: 'INVALID_INPUT',
 } as const;
 
 export type ErrorCode = typeof ERROR_CODES[keyof typeof ERROR_CODES];
