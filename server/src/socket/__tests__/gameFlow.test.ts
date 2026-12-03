@@ -121,6 +121,7 @@ describe('Socket.io lobby, gameplay, and reconnection flow', () => {
     const roundEndedPromise = waitForEvent<{
       correctAnswer: { title: string; artist: string };
       roundScores: Record<string, number>;
+      roundTimes: Record<string, number | null>;
     }>(host, SERVER_EVENTS.ROUND_ENDED);
 
     player.emit(CLIENT_EVENTS.SUBMIT_GUESS, {
@@ -132,6 +133,7 @@ describe('Socket.io lobby, gameplay, and reconnection flow', () => {
     const roundResults = await roundEndedPromise;
     expect(roundResults.correctAnswer.title).toBe(currentTrack.title);
     expect(roundResults.roundScores['Alice']).toBeGreaterThan(0);
+    expect(roundResults.roundTimes['Alice']).toBeGreaterThan(0);
 
     // Host views final results
     const finalPromise = waitForEvent<{ winners: string[] }>(player, SERVER_EVENTS.FINAL_RESULTS);

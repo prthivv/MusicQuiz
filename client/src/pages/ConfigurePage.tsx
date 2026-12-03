@@ -111,6 +111,7 @@ export default function ConfigurePage() {
         options: null,
         correctAnswer: null,
         roundScores: {},
+        roundTimes: {},
         leaderboard: [],
         myGuessSubmitted: false,
         myGuessCorrect: null,

@@ -59,6 +59,7 @@ export default function JoinPage() {
         options: null,
         correctAnswer: null,
         roundScores: {},
+        roundTimes: {},
         leaderboard: [],
         myGuessSubmitted: false,
         myGuessCorrect: null,

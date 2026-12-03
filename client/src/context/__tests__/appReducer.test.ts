@@ -15,6 +15,7 @@ const baseGameState: GameState = {
   options: null,
   correctAnswer: null,
   roundScores: {},
+  roundTimes: {},
   leaderboard: [],
   myGuessSubmitted: false,
   myGuessCorrect: null,

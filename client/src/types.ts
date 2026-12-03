@@ -30,6 +30,10 @@ export interface RoundScores {
   [displayName: string]: number;
 }
 
+export interface RoundTimes {
+  [displayName: string]: number | null;
+}
+
 export interface SessionConfig {
   totalRounds: number;
   timeLimit: number;
@@ -55,6 +59,7 @@ export interface GameState {
   options: MCQOption[] | null;
   correctAnswer: TrackInfo | null;
   roundScores: RoundScores;
+  roundTimes: RoundTimes;
   leaderboard: LeaderboardEntry[];
   myGuessSubmitted: boolean;
   myGuessCorrect: boolean | null;
@@ -101,7 +106,7 @@ export type AppAction =
   | { type: 'UPDATE_PLAYLISTS'; playlists: PlaylistMeta[] }
   | { type: 'UPDATE_TIMER'; remainingTime: number }
   | { type: 'SET_ROUND_STARTED'; roundNumber: number; previewUrl: string | null; remainingTime: number; options: MCQOption[] | null }
-  | { type: 'SET_ROUND_ENDED'; correctAnswer: TrackInfo; roundScores: RoundScores; leaderboard: LeaderboardEntry[]; autoAdvanceSeconds?: number }
+  | { type: 'SET_ROUND_ENDED'; correctAnswer: TrackInfo; roundScores: RoundScores; roundTimes?: RoundTimes; leaderboard: LeaderboardEntry[]; autoAdvanceSeconds?: number }
   | { type: 'SET_FINAL_RESULTS'; leaderboard: LeaderboardEntry[]; winners: string[] }
   | {
       type: 'SET_GUESS_SUBMITTED';

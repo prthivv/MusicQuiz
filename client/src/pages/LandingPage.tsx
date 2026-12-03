@@ -57,6 +57,7 @@ export default function LandingPage() {
         options: null,
         correctAnswer: null,
         roundScores: {},
+        roundTimes: {},
         leaderboard: [],
         myGuessSubmitted: false,
         myGuessCorrect: null,

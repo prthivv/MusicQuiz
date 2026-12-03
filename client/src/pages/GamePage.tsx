@@ -80,6 +80,7 @@ export default function GamePage() {
           options: null,
           correctAnswer: null,
           roundScores: {},
+          roundTimes: {},
           leaderboard: [],
           myGuessSubmitted: false,
           myGuessCorrect: null,
@@ -912,16 +913,20 @@ function RoundResultsView({ gs, role, roomCode, myDisplayName }: RoundResultsVie
             <ul className="space-y-1.5">
               {gs.leaderboard.map((entry: LeaderboardEntry) => {
                 const roundPts = gs.roundScores[entry.displayName] ?? 0;
+                const answerSec = gs.roundTimes[entry.displayName];
                 const isMe = myDisplayName && entry.displayName === myDisplayName;
                 return (
                   <li
                     key={entry.displayName}
-                    className={`flex items-center gap-3 text-sm py-2 px-2.5 rounded-xl ${
+                    className={`flex items-center gap-2.5 text-sm py-2 px-2.5 rounded-xl ${
                       isMe ? 'bg-green-500/10 border border-green-500/20 text-white' : 'text-neutral-200'
                     }`}
                   >
                     <span className="text-neutral-500 w-5 text-right tabular-nums text-xs">{entry.rank}.</span>
                     <span className="flex-1 truncate font-medium">{entry.displayName}</span>
+                    {answerSec !== undefined && answerSec !== null && (
+                      <span className="text-xs text-neutral-400 tabular-nums">{answerSec.toFixed(1)}s</span>
+                    )}
                     {roundPts > 0 && (
                       <span className="text-xs text-green-400 font-medium tabular-nums">+{roundPts}</span>
                     )}

@@ -116,9 +116,23 @@ export function endRound(session: Session, io: Server): void {
     round.timerHandle = null;
   }
 
+  // Compute answer speed (seconds) for players who actually submitted a guess
+  const roundTimes: Record<string, number | null> = {};
+  for (const [socketId, guess] of round.guesses) {
+    const player = session.players.get(socketId);
+    if (player) {
+      const elapsedSec = Math.min(
+        session.config.timeLimit,
+        Math.max(0.1, Number(((guess.submittedAt - round.startedAt) / 1000).toFixed(1)))
+      );
+      roundTimes[player.displayName] = elapsedSec;
+    }
+  }
+
   // Award 0 to players who didn't guess
   for (const player of session.players.values()) {
     if (!round.guesses.has(player.socketId)) {
+      roundTimes[player.displayName] = null;
       round.guesses.set(player.socketId, {
         title: '',
         artist: '',
@@ -149,6 +163,7 @@ export function endRound(session: Session, io: Server): void {
       imageUrl: round.track.imageUrl ?? null,
     },
     roundScores,
+    roundTimes,
     leaderboard,
     autoAdvanceSeconds: AUTO_ADVANCE_SECONDS,
   });

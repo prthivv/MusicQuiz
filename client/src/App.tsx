@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AppProvider, useAppContext } from './context/AppContext';
 import { socket } from './socket/socketClient';
-import { LeaderboardEntry, MCQOption, PlaylistMeta, PublicPlayer, RoundScores, SessionConfig, TrackInfo } from './types';
+import { LeaderboardEntry, MCQOption, PlaylistMeta, PublicPlayer, RoundScores, RoundTimes, SessionConfig, TrackInfo } from './types';
 import LandingPage from './pages/LandingPage';
 import SpotifyCallback from './pages/SpotifyCallback';
 import PlaylistSelectPage from './pages/PlaylistSelectPage';
@@ -54,15 +54,17 @@ function SocketSync() {
     function onRoundEnded({
       correctAnswer,
       roundScores,
+      roundTimes,
       leaderboard,
       autoAdvanceSeconds,
     }: {
       correctAnswer: TrackInfo;
       roundScores: RoundScores;
+      roundTimes?: RoundTimes;
       leaderboard: LeaderboardEntry[];
       autoAdvanceSeconds?: number;
     }) {
-      dispatch({ type: 'SET_ROUND_ENDED', correctAnswer, roundScores, leaderboard, autoAdvanceSeconds });
+      dispatch({ type: 'SET_ROUND_ENDED', correctAnswer, roundScores, roundTimes, leaderboard, autoAdvanceSeconds });
     }
 
     function onFinalResults({
