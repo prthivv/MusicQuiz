@@ -1,110 +1,138 @@
-import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
 import { useAppContext } from '../context/AppContext';
 import { PlaylistMeta } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001';
 
+/** Extract a Spotify playlist ID from a URL or bare ID */
+function extractPlaylistId(input: string): string | null {
+  const trimmed = input.trim();
+  // Full URL: https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=...
+  const urlMatch = trimmed.match(/playlist\/([A-Za-z0-9]+)/);
+  if (urlMatch) return urlMatch[1];
+  // Spotify URI: spotify:playlist:37i9dQZF1DXcBWIGoYBM5M
+  const uriMatch = trimmed.match(/spotify:playlist:([A-Za-z0-9]+)/);
+  if (uriMatch) return uriMatch[1];
+  // Bare ID: 37i9dQZF1DXcBWIGoYBM5M
+  if (/^[A-Za-z0-9]{22}$/.test(trimmed)) return trimmed;
+  return null;
+}
+
 export default function PlaylistSelectPage() {
-  const { state, dispatch } = useAppContext();
+  const { dispatch } = useAppContext();
   const navigate = useNavigate();
-  const [playlists, setPlaylists] = useState<PlaylistMeta[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ playlist: PlaylistMeta; trackCount: number } | null>(null);
 
-  const fetchPlaylists = useCallback(() => {
-    setLoading(true);
+  async function handleLookup() {
     setError(null);
+    setPreview(null);
+    const id = extractPlaylistId(input);
+    if (!id) {
+      setError('Paste a Spotify playlist link (e.g. https://open.spotify.com/playlist/...)');
+      return;
+    }
 
-    fetch(`${API_BASE_URL}/api/playlists`, {
-      headers: { Authorization: `Bearer ${state.spotifyToken}` },
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error('Failed to load playlists');
-        return res.json();
-      })
-      .then((data: { playlists: PlaylistMeta[] }) => {
-        setPlaylists(data.playlists);
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/public/playlist/${id}`);
+      const data = await res.json();
+
+      if (!res.ok) {
+        setError(data.message ?? 'Could not load playlist. Make sure it is public.');
         setLoading(false);
-      })
-      .catch((err: Error) => {
-        setError(err.message || 'Something went wrong');
-        setLoading(false);
-      });
-  }, [state.spotifyToken]);
+        return;
+      }
 
-  useEffect(() => {
-    fetchPlaylists();
-  }, [fetchPlaylists]);
+      // Store tracks in sessionStorage so ConfigurePage can use them without re-fetching
+      sessionStorage.setItem('prefetchedTracks', JSON.stringify(data.tracks));
+      sessionStorage.setItem('prefetchedPlaylist', JSON.stringify(data.playlist));
 
-  function handleSelectPlaylist(playlist: PlaylistMeta) {
-    dispatch({ type: 'SET_PLAYLIST', playlist });
+      setPreview({ playlist: data.playlist, trackCount: data.tracks.length });
+      dispatch({ type: 'SET_PLAYLIST', playlist: data.playlist });
+    } catch {
+      setError('Network error. Check your connection and try again.');
+    }
+    setLoading(false);
+  }
+
+  function handleContinue() {
     navigate('/host/configure');
   }
 
   return (
-    <div className="min-h-screen bg-gray-900 px-4 py-8">
-      <div className="max-w-4xl mx-auto">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-white">Choose a Playlist</h1>
-          <p className="text-gray-400 mt-1">Select the playlist to quiz your players on</p>
+    <div className="min-h-screen bg-gray-900 flex flex-col items-center justify-center px-4">
+      <div className="w-full max-w-lg">
+        <div className="text-center mb-8">
+          <div className="text-5xl mb-3">🎵</div>
+          <h1 className="text-3xl font-bold text-white">Add a Playlist</h1>
+          <p className="text-gray-400 mt-2">Paste any public Spotify playlist link to get started</p>
         </div>
 
-        {loading && (
-          <div className="flex items-center justify-center py-20">
-            <div className="text-center">
-              <div className="text-4xl mb-3 animate-spin">🎵</div>
-              <p className="text-gray-400">Loading your playlists...</p>
+        <div className="bg-gray-800 rounded-xl p-6 space-y-4">
+          <div>
+            <label className="block text-white font-medium mb-2">Spotify Playlist Link</label>
+            <input
+              type="text"
+              value={input}
+              onChange={(e) => { setInput(e.target.value); setError(null); setPreview(null); }}
+              onKeyDown={(e) => e.key === 'Enter' && !loading && handleLookup()}
+              placeholder="https://open.spotify.com/playlist/..."
+              className="w-full bg-gray-700 border border-gray-600 text-white rounded-lg px-4 py-3 focus:outline-none focus:border-green-500 placeholder:text-gray-500"
+            />
+          </div>
+
+          {error && (
+            <div className="bg-red-900/50 border border-red-500 text-red-300 rounded-lg px-4 py-3 text-sm">
+              {error}
             </div>
-          </div>
-        )}
+          )}
 
-        {error && !loading && (
-          <div className="text-center py-16">
-            <p className="text-red-400 mb-4">{error}</p>
+          {preview && (
+            <div className="flex items-center gap-4 bg-gray-700 rounded-lg p-4">
+              {preview.playlist.imageUrl ? (
+                <img
+                  src={preview.playlist.imageUrl}
+                  alt={preview.playlist.name}
+                  className="w-16 h-16 rounded-lg object-cover flex-shrink-0"
+                />
+              ) : (
+                <div className="w-16 h-16 bg-gray-600 rounded-lg flex items-center justify-center flex-shrink-0">
+                  <span className="text-2xl">🎵</span>
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="text-white font-semibold truncate">{preview.playlist.name}</p>
+                <p className="text-green-400 text-sm">{preview.trackCount} tracks loaded ✓</p>
+              </div>
+            </div>
+          )}
+
+          {!preview ? (
             <button
-              onClick={fetchPlaylists}
-              className="bg-green-500 hover:bg-green-400 text-black font-bold py-2 px-6 rounded-full transition-colors"
+              onClick={handleLookup}
+              disabled={loading || !input.trim()}
+              className="w-full bg-green-500 hover:bg-green-400 disabled:opacity-50 disabled:cursor-not-allowed text-black font-bold py-3 rounded-full transition-colors"
             >
-              Try Again
+              {loading ? 'Loading...' : 'Load Playlist'}
             </button>
-          </div>
-        )}
+          ) : (
+            <button
+              onClick={handleContinue}
+              className="w-full bg-green-500 hover:bg-green-400 text-black font-bold py-3 rounded-full transition-colors"
+            >
+              Continue →
+            </button>
+          )}
+        </div>
 
-        {!loading && !error && playlists.length === 0 && (
-          <div className="text-center py-16">
-            <p className="text-gray-400 text-lg">No eligible playlists found.</p>
-            <p className="text-gray-500 mt-2 text-sm">Playlists need at least 4 tracks to be used for a quiz.</p>
-          </div>
-        )}
-
-        {!loading && !error && playlists.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {playlists.map((playlist) => (
-              <button
-                key={playlist.id}
-                onClick={() => handleSelectPlaylist(playlist)}
-                className="bg-gray-800 hover:bg-gray-700 border border-gray-700 hover:border-green-500 rounded-xl p-4 text-left transition-all group"
-              >
-                {playlist.imageUrl ? (
-                  <img
-                    src={playlist.imageUrl}
-                    alt={playlist.name}
-                    className="w-full aspect-square object-cover rounded-lg mb-3"
-                  />
-                ) : (
-                  <div className="w-full aspect-square bg-gray-700 rounded-lg mb-3 flex items-center justify-center">
-                    <span className="text-5xl">🎵</span>
-                  </div>
-                )}
-                <p className="text-white font-semibold truncate group-hover:text-green-400 transition-colors">
-                  {playlist.name}
-                </p>
-                <p className="text-gray-400 text-sm mt-1">{playlist.trackCount} tracks</p>
-              </button>
-            ))}
-          </div>
-        )}
+        <p className="text-center text-gray-500 text-sm mt-4">
+          The playlist must be public on Spotify.{' '}
+          <Link to="/" className="text-gray-400 hover:text-white">← Back</Link>
+        </p>
       </div>
     </div>
   );

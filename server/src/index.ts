@@ -3,7 +3,7 @@ import { createServer } from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
 import { config } from './config';
-import { authRouter, playlistsRouter, sessionsRouter } from './routes/index';
+import { authRouter, playlistsRouter, sessionsRouter, publicPlaylistsRouter } from './routes/index';
 import { setupSocketHandlers } from './socket/index';
 import { startCleanupInterval } from './socket/sessionManager';
 
@@ -31,6 +31,7 @@ app.get('/health', (_req, res) => {
 app.use('/auth', authRouter);
 app.use('/api/playlists', playlistsRouter);
 app.use('/api/sessions', sessionsRouter);
+app.use('/api/public/playlist', publicPlaylistsRouter);
 
 // Socket.io
 setupSocketHandlers(io);

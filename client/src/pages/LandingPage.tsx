@@ -23,7 +23,7 @@ export default function LandingPage() {
 
         {state.spotifyToken ? (
           <div className="space-y-4">
-            <div className="text-green-400 font-medium mb-6">✓ You're logged in</div>
+            <div className="text-green-400 font-medium mb-6">✓ You're logged in with Spotify</div>
             <Link
               to="/host/playlists"
               className="block w-full bg-green-500 hover:bg-green-400 text-black font-bold py-3 px-6 rounded-full transition-colors text-center"
@@ -39,18 +39,24 @@ export default function LandingPage() {
           </div>
         ) : (
           <div className="space-y-4">
-            <a
-              href={`${API_BASE_URL}/auth/login`}
+            <Link
+              to="/host/playlists"
               className="block w-full bg-green-500 hover:bg-green-400 text-black font-bold py-3 px-6 rounded-full transition-colors text-center"
             >
-              Login with Spotify
-            </a>
+              Host a Game
+            </Link>
             <Link
               to="/join"
               className="block w-full bg-gray-700 hover:bg-gray-600 text-white font-bold py-3 px-6 rounded-full transition-colors text-center"
             >
               Join a Game
             </Link>
+            <a
+              href={`${API_BASE_URL}/auth/login`}
+              className="block w-full border border-gray-600 hover:border-green-500 text-gray-400 hover:text-green-400 font-medium py-3 px-6 rounded-full transition-colors text-center text-sm"
+            >
+              Login with Spotify (optional — to use your own playlists)
+            </a>
           </div>
         )}
       </div>

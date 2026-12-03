@@ -49,18 +49,34 @@ export default function ConfigurePage() {
     setSubmitError(null);
 
     try {
+      // Use pre-fetched playlist+tracks from sessionStorage if available (no-auth flow)
+      const prefetchedPlaylist = sessionStorage.getItem('prefetchedPlaylist');
+      const prefetchedTracks = sessionStorage.getItem('prefetchedTracks');
+
+      const body: Record<string, unknown> = {
+        config: { totalRounds: rounds, timeLimit, mode },
+      };
+
+      if (prefetchedPlaylist && prefetchedTracks) {
+        // No-auth path: pass pre-fetched data directly
+        body.playlist = JSON.parse(prefetchedPlaylist);
+        body.tracks = JSON.parse(prefetchedTracks);
+      } else {
+        // Auth path: pass playlist ID and user token
+        body.playlistId = playlist!.id;
+        body.refreshToken = state.refreshToken;
+        body.tokenExpiresAt = state.tokenExpiresAt;
+      }
+
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (state.spotifyToken && !prefetchedPlaylist) {
+        headers['Authorization'] = `Bearer ${state.spotifyToken}`;
+      }
+
       const res = await fetch(`${API_BASE_URL}/api/sessions`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${state.spotifyToken}`,
-        },
-        body: JSON.stringify({
-          playlistId: playlist!.id,
-          config: { totalRounds: rounds, timeLimit, mode },
-          refreshToken: state.refreshToken,
-          tokenExpiresAt: state.tokenExpiresAt,
-        }),
+        headers,
+        body: JSON.stringify(body),
       });
 
       if (!res.ok) {
@@ -96,6 +112,10 @@ export default function ConfigurePage() {
       dispatch({ type: 'SET_GAME_STATE', gameState: initialGameState });
 
       connectSocket();
+
+      // Clear pre-fetched data now that the session is created
+      sessionStorage.removeItem('prefetchedPlaylist');
+      sessionStorage.removeItem('prefetchedTracks');
 
       navigate('/host/lobby');
     } catch (err: unknown) {
