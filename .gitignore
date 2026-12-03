@@ -55,3 +55,6 @@ tmp/
 
 # Fly.io
 .fly/
+
+# Kiro specs (local planning docs)
+.kiro/
