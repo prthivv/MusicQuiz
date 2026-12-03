@@ -39,20 +39,37 @@ export default function PlaylistSelectPage() {
     setLoading(true);
     try {
       const res = await fetch(`${API_BASE_URL}/api/public/playlist/${id}`);
-      const data = await res.json();
+
+      let data: Record<string, unknown>;
+      try {
+        data = await res.json();
+      } catch {
+        setError('Unexpected response from server. Try again.');
+        setLoading(false);
+        return;
+      }
 
       if (!res.ok) {
-        setError(data.message ?? 'Could not load playlist. Make sure it is public.');
+        setError((data.message as string) ?? 'Could not load playlist. Make sure it is public.');
+        setLoading(false);
+        return;
+      }
+
+      const playlist = data.playlist as PlaylistMeta;
+      const tracks = data.tracks as unknown[];
+
+      if (!playlist || !tracks) {
+        setError('Unexpected response from server. Try again.');
         setLoading(false);
         return;
       }
 
       // Store tracks in sessionStorage so ConfigurePage can use them without re-fetching
-      sessionStorage.setItem('prefetchedTracks', JSON.stringify(data.tracks));
-      sessionStorage.setItem('prefetchedPlaylist', JSON.stringify(data.playlist));
+      sessionStorage.setItem('prefetchedTracks', JSON.stringify(tracks));
+      sessionStorage.setItem('prefetchedPlaylist', JSON.stringify(playlist));
 
-      setPreview({ playlist: data.playlist, trackCount: data.tracks.length });
-      dispatch({ type: 'SET_PLAYLIST', playlist: data.playlist });
+      setPreview({ playlist, trackCount: tracks.length });
+      dispatch({ type: 'SET_PLAYLIST', playlist });
     } catch {
       setError('Network error. Check your connection and try again.');
     }
