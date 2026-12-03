@@ -1,10 +1,42 @@
 import React, { createContext, useContext, useReducer, ReactNode } from 'react';
 import { AppState, AppAction } from '../types';
 
+// ── localStorage persistence helpers ─────────────────────────────────────────
+
+function loadAuthFromStorage(): Pick<AppState, 'spotifyToken' | 'refreshToken' | 'tokenExpiresAt'> {
+  try {
+    return {
+      spotifyToken: localStorage.getItem('spotifyToken'),
+      refreshToken: localStorage.getItem('refreshToken'),
+      tokenExpiresAt: localStorage.getItem('tokenExpiresAt')
+        ? Number(localStorage.getItem('tokenExpiresAt'))
+        : null,
+    };
+  } catch {
+    return { spotifyToken: null, refreshToken: null, tokenExpiresAt: null };
+  }
+}
+
+function saveAuthToStorage(token: string, refreshToken: string, expiresAt: number) {
+  try {
+    localStorage.setItem('spotifyToken', token);
+    localStorage.setItem('refreshToken', refreshToken);
+    localStorage.setItem('tokenExpiresAt', String(expiresAt));
+  } catch { /* ignore */ }
+}
+
+function clearAuthFromStorage() {
+  try {
+    localStorage.removeItem('spotifyToken');
+    localStorage.removeItem('refreshToken');
+    localStorage.removeItem('tokenExpiresAt');
+  } catch { /* ignore */ }
+}
+
+// ── Initial state ─────────────────────────────────────────────────────────────
+
 const initialState: AppState = {
-  spotifyToken: null,
-  refreshToken: null,
-  tokenExpiresAt: null,
+  ...loadAuthFromStorage(),
   selectedPlaylist: null,
   roomCode: null,
   role: null,
@@ -16,9 +48,11 @@ const initialState: AppState = {
 function appReducer(state: AppState, action: AppAction): AppState {
   switch (action.type) {
     case 'SET_AUTH':
+      saveAuthToStorage(action.token, action.refreshToken, action.expiresAt);
       return { ...state, spotifyToken: action.token, refreshToken: action.refreshToken, tokenExpiresAt: action.expiresAt };
     case 'CLEAR_AUTH':
-      return { ...initialState };
+      clearAuthFromStorage();
+      return { ...initialState, spotifyToken: null, refreshToken: null, tokenExpiresAt: null };
     case 'SET_PLAYLIST':
       return { ...state, selectedPlaylist: action.playlist };
     case 'SET_ROOM':
