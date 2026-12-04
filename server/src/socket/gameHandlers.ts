@@ -46,6 +46,15 @@ export function registerGameHandlers(io: Server, socket: Socket): void {
       return; // at least one unlocked non-empty field required
     }
 
+    const now = Date.now();
+    const exactRemainingSec = Math.max(
+      0.01,
+      session.config.timeLimit - (now - round.startedAt) / 1000
+    );
+
+    const priorTitleCorrect = Array.from(round.guesses.values()).filter((g) => g.titleCorrect).length;
+    const priorArtistCorrect = Array.from(round.guesses.values()).filter((g) => g.artistCorrect).length;
+
     let titleCorrect = existing?.titleCorrect;
     let titleLocked = existing?.titleLocked ?? false;
     let addedPoints = 0;
@@ -56,8 +65,9 @@ export function registerGameHandlers(io: Server, socket: Socket): void {
       addedPoints += scoreFreeTextField(
         title,
         round.track.title,
-        round.remainingTime,
-        session.config.timeLimit
+        exactRemainingSec,
+        session.config.timeLimit,
+        priorTitleCorrect
       );
     }
 
@@ -70,16 +80,17 @@ export function registerGameHandlers(io: Server, socket: Socket): void {
       addedPoints += scoreFreeTextField(
         artist,
         round.track.artist,
-        round.remainingTime,
-        session.config.timeLimit
+        exactRemainingSec,
+        session.config.timeLimit,
+        priorArtistCorrect
       );
     }
 
     const guess: Guess = {
       title: submittingTitle ? title : (existing?.title ?? ''),
       artist: submittingArtist ? artist : (existing?.artist ?? ''),
-      submittedAt: Date.now(),
-      remainingTimeAtSubmit: round.remainingTime,
+      submittedAt: now,
+      remainingTimeAtSubmit: exactRemainingSec,
       pointsAwarded: (existing?.pointsAwarded ?? 0) + addedPoints,
       titleCorrect,
       artistCorrect,
@@ -129,14 +140,28 @@ export function registerGameHandlers(io: Server, socket: Socket): void {
     const selectedOption = round.options?.find((o) => o.id === optionId);
     if (!selectedOption) return;
 
+    const now = Date.now();
+    const exactRemainingSec = Math.max(
+      0.01,
+      session.config.timeLimit - (now - round.startedAt) / 1000
+    );
+    const priorCorrectCount = Array.from(round.guesses.values()).filter(
+      (g) => g.pointsAwarded > 0
+    ).length;
+
     const isCorrect = selectedOption.isCorrect;
-    const points = scoreMCQ(isCorrect, round.remainingTime, session.config.timeLimit);
+    const points = scoreMCQ(
+      isCorrect,
+      exactRemainingSec,
+      session.config.timeLimit,
+      priorCorrectCount
+    );
 
     const guess: Guess = {
       title: selectedOption.title,
       artist: selectedOption.artist,
-      submittedAt: Date.now(),
-      remainingTimeAtSubmit: round.remainingTime,
+      submittedAt: now,
+      remainingTimeAtSubmit: exactRemainingSec,
       pointsAwarded: points,
     };
 

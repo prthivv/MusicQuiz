@@ -7,25 +7,35 @@ export function isFieldMatch(guessValue: string, correctValue: string): boolean 
   return normCorrect.length > 0 && normalize(guessValue) === normCorrect;
 }
 
+function positionMultiplier(priorCorrectCount: number): number {
+  return Math.max(0.35, Math.pow(0.85, Math.max(0, priorCorrectCount)));
+}
+
+function steepTimeFactor(remainingTime: number, timeLimit: number): number {
+  const ratio = Math.max(0, Math.min(1, remainingTime / timeLimit));
+  return Math.pow(ratio, 2.5);
+}
+
 /**
  * Scores a single free-text field (title or artist).
- * Base points = 500, time-weighted: floor(500 * remainingTime / timeLimit).
+ * Base points = 500, steep time drop-off (ratio^2.5) and position decay (0.85^priorCorrectCount).
  */
 export function scoreFreeTextField(
   guessValue: string,
   correctValue: string,
   remainingTime: number,
-  timeLimit: number
+  timeLimit: number,
+  priorCorrectCount = 0
 ): number {
   if (remainingTime <= 0 || timeLimit <= 0) return 0;
   if (!isFieldMatch(guessValue, correctValue)) return 0;
-  return Math.floor(500 * (remainingTime / timeLimit));
+  const raw = 500 * steepTimeFactor(remainingTime, timeLimit) * positionMultiplier(priorCorrectCount);
+  return Math.max(1, Math.floor(raw));
 }
 
 /**
  * Scores a free-text guess.
  * Returns points earned: 1000 (both match), 500 (one matches), 0 (neither).
- * Both values are time-weighted: floor(basePoints * remainingTime / timeLimit).
  */
 export function scoreFreeText(
   guessTitle: string,
@@ -33,7 +43,8 @@ export function scoreFreeText(
   correctTitle: string,
   correctArtist: string,
   remainingTime: number,
-  timeLimit: number
+  timeLimit: number,
+  priorCorrectCount = 0
 ): number {
   if (remainingTime <= 0 || timeLimit <= 0) return 0;
 
@@ -45,7 +56,8 @@ export function scoreFreeText(
   else if (titleMatch || artistMatch) basePoints = 500;
   else return 0;
 
-  return Math.floor(basePoints * (remainingTime / timeLimit));
+  const raw = basePoints * steepTimeFactor(remainingTime, timeLimit) * positionMultiplier(priorCorrectCount);
+  return Math.max(1, Math.floor(raw));
 }
 
 /**
@@ -55,9 +67,10 @@ export function scoreFreeText(
 export function scoreMCQ(
   isCorrect: boolean,
   remainingTime: number,
-  timeLimit: number
+  timeLimit: number,
+  priorCorrectCount = 0
 ): number {
-  if (remainingTime <= 0 || timeLimit <= 0) return 0;
-  const basePoints = isCorrect ? 1000 : 0;
-  return Math.floor(basePoints * (remainingTime / timeLimit));
+  if (!isCorrect || remainingTime <= 0 || timeLimit <= 0) return 0;
+  const raw = 1000 * steepTimeFactor(remainingTime, timeLimit) * positionMultiplier(priorCorrectCount);
+  return Math.max(1, Math.floor(raw));
 }
