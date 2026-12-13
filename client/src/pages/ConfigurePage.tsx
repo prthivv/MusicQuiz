@@ -106,6 +106,7 @@ export default function ConfigurePage() {
         currentRound: 0,
         totalRounds: rounds,
         roundTimeLimit: timeLimit,
+        mode,
         remainingTime: 0,
         previewUrl: null,
         options: null,
@@ -120,6 +121,7 @@ export default function ConfigurePage() {
         artistLocked: false,
         titleCorrect: null,
         artistCorrect: null,
+        correctRounds: 0,
         winners: [],
       };
 

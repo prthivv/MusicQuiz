@@ -10,6 +10,7 @@ const baseGameState: GameState = {
   currentRound: 0,
   totalRounds: 5,
   roundTimeLimit: 30,
+  mode: 'free_text',
   remainingTime: 0,
   previewUrl: null,
   options: null,
@@ -24,6 +25,7 @@ const baseGameState: GameState = {
   artistLocked: false,
   titleCorrect: null,
   artistCorrect: null,
+  correctRounds: 0,
   winners: [],
 };
 

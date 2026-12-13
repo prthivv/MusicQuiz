@@ -69,7 +69,7 @@ export default function LobbyPage() {
   const [userPlaylists, setUserPlaylists] = useState<PlaylistMeta[]>([]);
   const [loadingUserPlaylists, setLoadingUserPlaylists] = useState(false);
 
-  // Config state
+  // Config state (preserved across Next Game)
   const combinedTracks = mergeUniqueTracks(addedPlaylists);
   const maxRounds = Math.max(1, combinedTracks.length);
   const [rounds, setRounds] = useState<number>(() =>
@@ -78,7 +78,9 @@ export default function LobbyPage() {
   const [timeLimit, setTimeLimit] = useState<number>(() =>
     state.gameState?.roundTimeLimit || 30
   );
-  const [mode, setMode] = useState<GameMode>('free_text');
+  const [mode, setMode] = useState<GameMode>(() =>
+    state.gameState?.mode || 'free_text'
+  );
   const didInitTracksRef = useRef(combinedTracks.length > 0);
 
   const players = state.gameState?.players ?? [];
@@ -113,7 +115,12 @@ export default function LobbyPage() {
         config: { totalRounds: validRounds, timeLimit: validTime, mode },
       }),
     }).catch(() => { /* ignore transient network errors */ });
-  }, [state.roomCode, state.hostToken, addedPlaylists, combinedTracks.length, rounds, timeLimit, mode, maxRounds]);
+
+    dispatch({
+      type: 'UPDATE_CONFIG',
+      config: { totalRounds: validRounds, timeLimit: validTime, mode },
+    });
+  }, [state.roomCode, state.hostToken, addedPlaylists, combinedTracks.length, rounds, timeLimit, mode, maxRounds, dispatch]);
 
   // Socket connection & host join
   useEffect(() => {
@@ -368,12 +375,14 @@ export default function LobbyPage() {
   const canStart = players.length > 0 && combinedTracks.length >= 4;
 
   return (
-    <div className="min-h-screen bg-neutral-950 px-4 py-8">
+    <div className="min-h-screen px-4 py-8">
       <div className="max-w-5xl mx-auto animate-fade-in">
         <div className="mb-6">
-          <h1 className="text-2xl font-bold tracking-tight text-white">Game Lobby</h1>
-          <p className="text-neutral-400 text-sm mt-1">
-            Share the room code so players can join while you add playlists and configure rounds
+          <h1 className="font-display text-3xl font-bold tracking-tight text-white">
+            Party <span className="text-pink-400">Lobby</span>
+          </h1>
+          <p className="text-indigo-200/75 text-sm mt-1">
+            Share the room code so players can join while you mix playlists and configure rounds
           </p>
         </div>
 
@@ -381,10 +390,10 @@ export default function LobbyPage() {
           {/* Left column: Playlists + Settings */}
           <div className="lg:col-span-7 space-y-5">
             {/* Add Playlists */}
-            <div className="bg-neutral-900 border border-white/10 rounded-2xl p-5 space-y-4">
+            <div className="arcade-card p-5 space-y-4">
               <div>
-                <h2 className="text-white text-sm font-semibold mb-2">
-                  {addedPlaylists.length > 0 ? 'Add Another Spotify Playlist' : 'Add Spotify Playlists'}
+                <h2 className="font-display text-cyan-300 text-base font-bold mb-2">
+                  {addedPlaylists.length > 0 ? '➕ Add Another Spotify Playlist' : '🎵 Add Spotify Playlists'}
                 </h2>
                 <div className="flex gap-2">
                   <input
@@ -393,13 +402,13 @@ export default function LobbyPage() {
                     onChange={(e) => { setInput(e.target.value); setPlaylistError(null); }}
                     onKeyDown={(e) => e.key === 'Enter' && !loadingPlaylist && input.trim() && handleLookup()}
                     placeholder="https://open.spotify.com/playlist/..."
-                    className="flex-1 bg-neutral-800 border border-white/10 text-white rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-green-500 transition-colors placeholder:text-neutral-500"
+                    className="flex-1 bg-indigo-950/90 border-2 border-indigo-400/30 text-white rounded-2xl px-4 py-2.5 text-sm focus:outline-none focus:border-cyan-400 transition-colors placeholder:text-indigo-400/60"
                   />
                   <button
                     type="button"
                     onClick={handleLookup}
                     disabled={loadingPlaylist || !input.trim()}
-                    className="bg-neutral-800 hover:bg-neutral-700 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed border border-white/10 text-white font-semibold px-4 py-2.5 rounded-xl text-sm transition-all whitespace-nowrap"
+                    className="arcade-btn-cyan px-4 py-2.5 text-sm disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
                   >
                     {loadingPlaylist ? 'Adding...' : '+ Add'}
                   </button>
@@ -407,7 +416,7 @@ export default function LobbyPage() {
               </div>
 
               {playlistError && (
-                <div className="bg-red-500/10 border border-red-500/30 text-red-300 rounded-xl px-4 py-2.5 text-sm animate-pop-in">
+                <div className="bg-rose-500/20 border-2 border-rose-400 text-rose-100 rounded-2xl px-4 py-2.5 text-sm animate-pop-in">
                   {playlistError}
                 </div>
               )}
@@ -415,10 +424,10 @@ export default function LobbyPage() {
               {addedPlaylists.length > 0 ? (
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between text-xs uppercase tracking-wider">
-                    <span className="text-neutral-400 font-medium">
+                    <span className="text-indigo-300 font-semibold">
                       Added Playlists ({addedPlaylists.length})
                     </span>
-                    <span className="text-green-400 font-semibold tabular-nums">
+                    <span className="text-yellow-300 font-display font-bold tabular-nums">
                       {combinedTracks.length} unique tracks
                     </span>
                   </div>
@@ -426,27 +435,27 @@ export default function LobbyPage() {
                     {addedPlaylists.map(({ playlist, tracks }) => (
                       <li
                         key={playlist.id}
-                        className="flex items-center gap-3 bg-neutral-800/80 border border-white/5 rounded-xl p-2.5 animate-fade-in"
+                        className="flex items-center gap-3 bg-indigo-950/70 border border-indigo-400/20 rounded-2xl p-2.5 animate-fade-in"
                       >
                         {playlist.imageUrl ? (
                           <img
                             src={playlist.imageUrl}
                             alt={playlist.name}
-                            className="w-11 h-11 rounded-lg object-cover flex-shrink-0"
+                            className="w-11 h-11 rounded-xl object-cover flex-shrink-0 border border-white/10"
                           />
                         ) : (
-                          <div className="w-11 h-11 bg-neutral-700 rounded-lg flex items-center justify-center flex-shrink-0">
+                          <div className="w-11 h-11 bg-indigo-800 rounded-xl flex items-center justify-center flex-shrink-0">
                             🎵
                           </div>
                         )}
                         <div className="min-w-0 flex-1">
                           <p className="text-white text-sm font-semibold truncate">{playlist.name}</p>
-                          <p className="text-neutral-400 text-xs">{tracks.length} tracks</p>
+                          <p className="text-cyan-300/80 text-xs">{tracks.length} tracks</p>
                         </div>
                         <button
                           type="button"
                           onClick={() => handleRemovePlaylist(playlist.id)}
-                          className="text-neutral-500 hover:text-red-400 px-2 py-1 text-sm font-bold transition-colors"
+                          className="text-indigo-400 hover:text-rose-400 px-2 py-1 text-sm font-bold transition-colors"
                           title="Remove playlist"
                         >
                           ✕
@@ -456,15 +465,17 @@ export default function LobbyPage() {
                   </ul>
                 </div>
               ) : (
-                <p className="text-neutral-500 text-xs">
+                <p className="text-indigo-300/70 text-xs">
                   Paste any public Spotify playlist URL to start adding songs.
                 </p>
               )}
 
               {/* Logged-in user's Spotify playlists */}
               {state.spotifyToken && !loadingUserPlaylists && userPlaylists.length > 0 && (
-                <div className="pt-2 border-t border-white/10">
-                  <p className="text-neutral-400 text-xs font-medium mb-2">Your Spotify Playlists</p>
+                <div className="pt-3 border-t border-indigo-400/20">
+                  <p className="text-pink-300 text-xs font-display font-bold uppercase tracking-wider mb-2">
+                    Your Spotify Playlists
+                  </p>
                   <ul className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
                     {userPlaylists.map((pl) => {
                       const alreadyAdded = addedPlaylists.some((a) => a.playlist.id === pl.id);
@@ -474,18 +485,18 @@ export default function LobbyPage() {
                             type="button"
                             disabled={loadingPlaylist || alreadyAdded}
                             onClick={() => handleSelectUserPlaylist(pl)}
-                            className="w-full flex items-center gap-2.5 bg-neutral-800/60 hover:bg-neutral-800 disabled:opacity-50 border border-white/5 rounded-xl p-2 text-left transition-colors"
+                            className="w-full flex items-center gap-2.5 bg-indigo-950/60 hover:bg-indigo-900/80 disabled:opacity-50 border border-indigo-400/20 rounded-xl p-2 text-left transition-colors"
                           >
                             {pl.imageUrl ? (
                               <img src={pl.imageUrl} alt={pl.name} className="w-9 h-9 rounded-lg object-cover flex-shrink-0" />
                             ) : (
-                              <div className="w-9 h-9 bg-neutral-700 rounded-lg flex items-center justify-center flex-shrink-0 text-sm">🎵</div>
+                              <div className="w-9 h-9 bg-indigo-800 rounded-lg flex items-center justify-center flex-shrink-0 text-sm">🎵</div>
                             )}
                             <div className="min-w-0 flex-1">
                               <p className="text-white text-xs font-medium truncate">{pl.name}</p>
-                              <p className="text-neutral-500 text-[11px]">{pl.trackCount} tracks</p>
+                              <p className="text-indigo-300/70 text-[11px]">{pl.trackCount} tracks</p>
                             </div>
-                            <span className="text-green-400 text-xs font-semibold pr-1">
+                            <span className="text-yellow-300 text-xs font-display font-bold pr-1">
                               {alreadyAdded ? 'Added ✓' : '+ Add'}
                             </span>
                           </button>
@@ -498,11 +509,11 @@ export default function LobbyPage() {
             </div>
 
             {/* Round Settings */}
-            <div className="bg-neutral-900 border border-white/10 rounded-2xl p-5 space-y-4">
-              <h2 className="text-white text-sm font-semibold">Game Settings</h2>
+            <div className="arcade-card p-5 space-y-4">
+              <h2 className="font-display text-yellow-300 text-base font-bold">⚙️ Game Settings</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-neutral-300 text-xs font-medium mb-1.5">
+                  <label className="block text-indigo-200 text-xs font-semibold mb-1.5">
                     Rounds (1 – {maxRounds})
                   </label>
                   <input
@@ -511,11 +522,11 @@ export default function LobbyPage() {
                     max={maxRounds}
                     value={rounds}
                     onChange={(e) => setRounds(Math.max(1, Math.min(maxRounds, Number(e.target.value) || 1)))}
-                    className="w-full bg-neutral-800 border border-white/10 text-white rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-green-500 tabular-nums"
+                    className="w-full bg-indigo-950/90 border-2 border-indigo-400/30 text-white rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-yellow-400 tabular-nums font-semibold"
                   />
                 </div>
                 <div>
-                  <label className="block text-neutral-300 text-xs font-medium mb-1.5">
+                  <label className="block text-indigo-200 text-xs font-semibold mb-1.5">
                     Time Limit (5 – 60s)
                   </label>
                   <input
@@ -524,31 +535,35 @@ export default function LobbyPage() {
                     max={60}
                     value={timeLimit}
                     onChange={(e) => setTimeLimit(Math.max(5, Math.min(60, Number(e.target.value) || 30)))}
-                    className="w-full bg-neutral-800 border border-white/10 text-white rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-green-500 tabular-nums"
+                    className="w-full bg-indigo-950/90 border-2 border-indigo-400/30 text-white rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-yellow-400 tabular-nums font-semibold"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-neutral-300 text-xs font-medium mb-1.5">Game Mode</label>
-                <div className="grid grid-cols-2 gap-2 bg-neutral-950 p-1 rounded-xl border border-white/10">
+                <label className="block text-indigo-200 text-xs font-semibold mb-1.5">Game Mode</label>
+                <div className="grid grid-cols-2 gap-2 bg-indigo-950/90 p-1.5 rounded-2xl border-2 border-indigo-400/25">
                   <button
                     type="button"
                     onClick={() => setMode('free_text')}
-                    className={`py-2 rounded-lg text-xs font-semibold transition-all ${
-                      mode === 'free_text' ? 'bg-green-500 text-black' : 'text-neutral-400 hover:text-white'
+                    className={`py-2.5 rounded-xl text-xs font-display font-bold transition-all ${
+                      mode === 'free_text'
+                        ? 'bg-pink-500 text-white border-b-2 border-pink-700'
+                        : 'text-indigo-300 hover:text-white'
                     }`}
                   >
-                    Free Text
+                    ✍️ Free Text
                   </button>
                   <button
                     type="button"
                     onClick={() => setMode('mcq')}
-                    className={`py-2 rounded-lg text-xs font-semibold transition-all ${
-                      mode === 'mcq' ? 'bg-green-500 text-black' : 'text-neutral-400 hover:text-white'
+                    className={`py-2.5 rounded-xl text-xs font-display font-bold transition-all ${
+                      mode === 'mcq'
+                        ? 'bg-cyan-400 text-indigo-950 border-b-2 border-cyan-600'
+                        : 'text-indigo-300 hover:text-white'
                     }`}
                   >
-                    Multiple Choice
+                    🎯 Multiple Choice
                   </button>
                 </div>
               </div>
@@ -557,15 +572,17 @@ export default function LobbyPage() {
 
           {/* Right column: Room Code + Play Along + Players + Start */}
           <div className="lg:col-span-5 space-y-5">
-            <div className="bg-neutral-900 border border-white/10 rounded-2xl p-5 text-center">
-              <p className="text-neutral-400 text-xs uppercase tracking-widest mb-2">Room Code</p>
+            <div className="arcade-card p-5 text-center">
+              <p className="text-cyan-300 text-xs font-display font-bold uppercase tracking-widest mb-2">
+                Room Code
+              </p>
               <div className="flex items-center justify-center gap-3">
-                <span className="text-4xl font-bold text-green-400 tracking-[0.2em] tabular-nums">
+                <span className="font-display text-4xl font-bold text-yellow-300 tracking-[0.2em] tabular-nums">
                   {state.roomCode}
                 </span>
                 <button
                   onClick={handleCopyCode}
-                  className="text-neutral-400 hover:text-white transition-colors px-2.5 py-1.5 rounded-lg bg-neutral-800 border border-white/10 text-xs font-medium"
+                  className="arcade-btn-indigo px-3 py-1.5 text-xs"
                   title="Copy code"
                 >
                   {copied ? 'Copied ✓' : 'Copy'}
@@ -573,10 +590,10 @@ export default function LobbyPage() {
               </div>
             </div>
 
-            <div className="bg-neutral-900 border border-white/10 rounded-2xl p-5">
-              <h2 className="text-white text-sm font-semibold mb-2">Play Along?</h2>
+            <div className="arcade-card p-5">
+              <h2 className="font-display text-pink-300 text-sm font-bold mb-2">Play Along?</h2>
               {hostIsPlaying ? (
-                <p className="text-green-400 text-sm font-medium animate-pop-in">
+                <p className="text-cyan-300 text-sm font-semibold animate-pop-in">
                   ✓ Joined as {state.displayName}
                 </p>
               ) : (
@@ -586,28 +603,28 @@ export default function LobbyPage() {
                       type="text"
                       value={hostPlayerName}
                       onChange={(e) => { setHostPlayerName(e.target.value.slice(0, 20)); setJoinError(null); }}
-                      placeholder="Your display name"
+                      placeholder="Your player name"
                       maxLength={20}
-                      className="flex-1 bg-neutral-800 border border-white/10 text-white rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-green-500 transition-colors"
+                      className="flex-1 bg-indigo-950/90 border-2 border-indigo-400/30 text-white rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-pink-400 transition-colors"
                     />
                     <button
                       type="submit"
-                      className="bg-neutral-800 hover:bg-neutral-700 active:scale-[0.98] border border-white/10 text-white font-semibold px-3.5 py-2 rounded-xl text-sm transition-all"
+                      className="arcade-btn-yellow px-4 py-2 text-sm"
                     >
                       Join
                     </button>
                   </div>
-                  {joinError && <p className="text-red-400 text-xs">{joinError}</p>}
+                  {joinError && <p className="text-rose-300 text-xs">{joinError}</p>}
                 </form>
               )}
             </div>
 
-            <div className="bg-neutral-900 border border-white/10 rounded-2xl p-5">
-              <h2 className="text-white text-sm font-semibold mb-3">
+            <div className="arcade-card p-5">
+              <h2 className="font-display text-white text-sm font-bold mb-3">
                 Players ({players.length})
               </h2>
               {players.length === 0 ? (
-                <p className="text-neutral-500 text-sm text-center py-3">
+                <p className="text-indigo-300/60 text-sm text-center py-3">
                   Waiting for players to join...
                 </p>
               ) : (
@@ -615,10 +632,10 @@ export default function LobbyPage() {
                   {players.map((player) => (
                     <li
                       key={player.displayName}
-                      className="flex items-center gap-2.5 text-white text-sm py-1.5 px-2.5 rounded-lg bg-neutral-800/40 animate-fade-in"
+                      className="flex items-center gap-2.5 text-white text-sm py-2 px-3 rounded-xl bg-indigo-950/70 border border-indigo-400/20 animate-fade-in"
                     >
-                      <span className={`w-2 h-2 rounded-full ${player.connected ? 'bg-green-500' : 'bg-neutral-600'}`} />
-                      {player.displayName}
+                      <span className={`w-2.5 h-2.5 rounded-full ${player.connected ? 'bg-cyan-400' : 'bg-indigo-700'}`} />
+                      <span className="font-medium">{player.displayName}</span>
                     </li>
                   ))}
                 </ul>
@@ -626,27 +643,27 @@ export default function LobbyPage() {
             </div>
 
             {startError && (
-              <div className="bg-red-500/10 border border-red-500/30 text-red-200 rounded-xl px-4 py-3 text-sm">
+              <div className="bg-rose-500/20 border-2 border-rose-400 text-rose-100 rounded-2xl px-4 py-3 text-sm">
                 {startError}
               </div>
             )}
 
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               <button
                 onClick={handleStartGame}
                 disabled={!canStart}
-                className="w-full bg-green-500 hover:bg-green-400 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed text-black font-semibold py-3 rounded-full transition-all"
+                className="w-full arcade-btn-pink py-3.5 text-lg disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 {combinedTracks.length < 4
                   ? 'Add at least 4 tracks to start'
                   : players.length === 0
                     ? 'Waiting for players...'
-                    : 'Start Game'}
+                    : '🚀 Start Game'}
               </button>
               <button
                 type="button"
                 onClick={handleCancelGame}
-                className="w-full text-neutral-500 hover:text-neutral-300 text-sm py-2 transition-colors"
+                className="w-full text-indigo-300/70 hover:text-rose-300 text-sm py-2 font-medium transition-colors"
               >
                 Cancel Game
               </button>

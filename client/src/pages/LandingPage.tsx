@@ -14,6 +14,13 @@ export default function LandingPage() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
+  let savedHighScore = 0;
+  try {
+    savedHighScore = Number(localStorage.getItem('musicQuizHighScore') || '0') || 0;
+  } catch {
+    savedHighScore = 0;
+  }
+
   async function handleHostGame() {
     setCreating(true);
     setCreateError(null);
@@ -52,6 +59,7 @@ export default function LandingPage() {
         currentRound: 0,
         totalRounds: 10,
         roundTimeLimit: 30,
+        mode: 'free_text',
         remainingTime: 0,
         previewUrl: null,
         options: null,
@@ -66,6 +74,7 @@ export default function LandingPage() {
         artistLocked: false,
         titleCorrect: null,
         artistCorrect: null,
+        correctRounds: 0,
         winners: [],
       };
       dispatch({ type: 'SET_GAME_STATE', gameState: initialGameState });
@@ -78,69 +87,76 @@ export default function LandingPage() {
   }
 
   return (
-    <div className="min-h-screen bg-neutral-950 flex flex-col items-center justify-center px-4">
-      <div className="text-center max-w-sm w-full animate-fade-in">
-        <div className="w-16 h-16 rounded-2xl bg-green-500/10 border border-green-500/20 flex items-center justify-center text-3xl mx-auto mb-5">
-          🎵
+    <div className="min-h-screen flex flex-col items-center justify-center px-4 py-10">
+      <div className="text-center max-w-md w-full animate-fade-in">
+        {/* Arcade Title Emblem */}
+        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-900/80 border-2 border-cyan-400/40 text-cyan-300 text-xs font-display font-bold uppercase tracking-widest mb-5">
+          <span>★</span> Party Edition <span>★</span>
         </div>
-        <h1 className="text-4xl font-bold tracking-tight text-white mb-2">Music Quiz</h1>
-        <p className="text-neutral-400 mb-9 text-base">Test your music knowledge against friends</p>
+
+        <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-pink-500 to-violet-600 border-b-4 border-pink-800 flex items-center justify-center text-4xl mx-auto mb-5 shadow-[0_8px_24px_rgba(255,59,154,0.35)]">
+          🎧
+        </div>
+
+        <h1 className="font-display text-5xl sm:text-6xl font-bold tracking-tight text-white mb-3 drop-shadow-[0_4px_0_rgba(255,59,154,0.45)]">
+          MUSIC <span className="text-yellow-400">QUIZ</span>
+        </h1>
+        <p className="text-indigo-200/80 mb-7 text-base font-medium">
+          Drop the beat. Name the track. Beat your friends!
+        </p>
+
+        {savedHighScore > 0 && (
+          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-yellow-400/15 border-2 border-yellow-400/40 text-yellow-300 text-sm font-display font-bold mb-7">
+            <span>🏆</span> Best Score: <span className="tabular-nums text-white">{savedHighScore.toLocaleString()}</span>
+          </div>
+        )}
 
         {(hasError || createError) && (
-          <div className="bg-red-500/10 border border-red-500/30 text-red-200 rounded-xl px-4 py-3 mb-6 text-sm">
+          <div className="bg-rose-500/20 border-2 border-rose-400 text-rose-100 rounded-2xl px-4 py-3 mb-6 text-sm font-medium">
             {createError || 'Login failed. Please try again.'}
           </div>
         )}
 
-        {state.spotifyToken ? (
-          <div className="space-y-3">
-            <div className="text-green-400 text-sm font-medium mb-4">✓ Connected to Spotify</div>
-            <button
-              type="button"
-              onClick={handleHostGame}
-              disabled={creating}
-              className="block w-full bg-green-500 hover:bg-green-400 active:scale-[0.99] disabled:opacity-50 text-black font-semibold py-3 px-6 rounded-full transition-all text-center"
-            >
-              {creating ? 'Creating Room...' : 'Host a Game'}
-            </button>
-            <Link
-              to="/join"
-              className="block w-full bg-neutral-900 hover:bg-neutral-800 active:scale-[0.99] border border-white/10 text-white font-semibold py-3 px-6 rounded-full transition-all text-center"
-            >
-              Join a Game
-            </Link>
+        <div className="arcade-card p-6 space-y-3.5">
+          {state.spotifyToken && (
+            <div className="text-cyan-300 text-sm font-display font-semibold mb-1">
+              ✓ Connected to Spotify
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={handleHostGame}
+            disabled={creating}
+            className="w-full arcade-btn-pink py-3.5 px-6 text-lg disabled:opacity-50"
+          >
+            {creating ? 'Creating Room...' : '🎮 Host a Game'}
+          </button>
+
+          <Link
+            to="/join"
+            className="block w-full arcade-btn-cyan py-3.5 px-6 text-lg text-center"
+          >
+            ⚡ Join a Game
+          </Link>
+
+          {state.spotifyToken ? (
             <button
               type="button"
               onClick={() => dispatch({ type: 'CLEAR_AUTH' })}
-              className="block w-full text-neutral-500 hover:text-neutral-300 text-sm pt-2 transition-colors"
+              className="block w-full text-indigo-300/70 hover:text-pink-300 text-sm pt-2 font-medium transition-colors"
             >
               Log out of Spotify
             </button>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <button
-              type="button"
-              onClick={handleHostGame}
-              disabled={creating}
-              className="block w-full bg-green-500 hover:bg-green-400 active:scale-[0.99] disabled:opacity-50 text-black font-semibold py-3 px-6 rounded-full transition-all text-center"
-            >
-              {creating ? 'Creating Room...' : 'Host a Game'}
-            </button>
-            <Link
-              to="/join"
-              className="block w-full bg-neutral-900 hover:bg-neutral-800 active:scale-[0.99] border border-white/10 text-white font-semibold py-3 px-6 rounded-full transition-all text-center"
-            >
-              Join a Game
-            </Link>
+          ) : (
             <a
               href={`${API_BASE_URL}/auth/login`}
-              className="block w-full border border-white/10 hover:border-green-500/50 text-neutral-400 hover:text-green-400 font-medium py-2.5 px-6 rounded-full transition-colors text-center text-sm"
+              className="block w-full arcade-btn-indigo py-2.5 px-6 text-sm text-center"
             >
               Login with Spotify (optional)
             </a>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );

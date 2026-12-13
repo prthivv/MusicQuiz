@@ -132,11 +132,20 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           artistCorrect: null,
         } : state.gameState,
       };
-    case 'SET_ROUND_ENDED':
+    case 'SET_ROUND_ENDED': {
+      if (!state.gameState) return state;
+      const myName = state.displayName;
+      const myRoundScore = myName ? (action.roundScores[myName] ?? 0) : 0;
+      const earnedThisRound =
+        myRoundScore > 0 ||
+        state.gameState.myGuessCorrect === true ||
+        state.gameState.titleCorrect === true ||
+        state.gameState.artistCorrect === true;
+
       return {
         ...state,
         error: null,
-        gameState: state.gameState ? {
+        gameState: {
           ...state.gameState,
           phase: 'round_results',
           correctAnswer: action.correctAnswer,
@@ -144,8 +153,10 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           roundTimes: action.roundTimes ?? {},
           leaderboard: action.leaderboard,
           autoAdvanceSeconds: action.autoAdvanceSeconds,
-        } : state.gameState,
+          correctRounds: state.gameState.correctRounds + (earnedThisRound ? 1 : 0),
+        },
       };
+    }
     case 'SET_FINAL_RESULTS':
       return {
         ...state,
@@ -201,6 +212,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
               artistLocked: false,
               titleCorrect: null,
               artistCorrect: null,
+              correctRounds: 0,
               winners: [],
             }
           : state.gameState,
@@ -213,6 +225,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
               ...state.gameState,
               totalRounds: action.config.totalRounds,
               roundTimeLimit: action.config.timeLimit,
+              mode: action.config.mode,
             }
           : state.gameState,
       };

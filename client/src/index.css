@@ -4,14 +4,45 @@
 
 @layer base {
   body {
-    @apply bg-neutral-950 text-neutral-100 antialiased selection:bg-green-500/30 selection:text-green-200;
+    @apply bg-[#120d2d] text-indigo-50 font-sans antialiased selection:bg-pink-500/40 selection:text-yellow-200;
+    background-image:
+      radial-gradient(circle at 15% 15%, rgba(255, 59, 154, 0.14), transparent 38%),
+      radial-gradient(circle at 85% 20%, rgba(34, 211, 238, 0.14), transparent 38%),
+      radial-gradient(circle at 50% 90%, rgba(250, 204, 21, 0.08), transparent 42%);
+    background-attachment: fixed;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Fredoka', system-ui, sans-serif;
+  }
+}
+
+@layer components {
+  .arcade-card {
+    @apply bg-[#1e174a]/90 border-2 border-indigo-400/25 rounded-3xl shadow-[0_8px_0_rgba(10,6,30,0.65)];
+  }
+
+  .arcade-btn-pink {
+    @apply bg-pink-500 hover:bg-pink-400 text-white font-display font-bold rounded-2xl border-b-4 border-pink-700 active:border-b-0 active:translate-y-1 transition-all;
+  }
+
+  .arcade-btn-cyan {
+    @apply bg-cyan-400 hover:bg-cyan-300 text-indigo-950 font-display font-bold rounded-2xl border-b-4 border-cyan-600 active:border-b-0 active:translate-y-1 transition-all;
+  }
+
+  .arcade-btn-yellow {
+    @apply bg-yellow-400 hover:bg-yellow-300 text-indigo-950 font-display font-bold rounded-2xl border-b-4 border-amber-600 active:border-b-0 active:translate-y-1 transition-all;
+  }
+
+  .arcade-btn-indigo {
+    @apply bg-indigo-700 hover:bg-indigo-600 text-white font-display font-bold rounded-2xl border-b-4 border-indigo-950 active:border-b-0 active:translate-y-1 transition-all;
   }
 }
 
 @keyframes fadeInUp {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -22,7 +53,7 @@
 @keyframes popIn {
   from {
     opacity: 0;
-    transform: scale(0.97);
+    transform: scale(0.92);
   }
   to {
     opacity: 1;
@@ -30,17 +61,108 @@
   }
 }
 
+@keyframes screenShake {
+  0%, 100% { transform: translateX(0); }
+  15% { transform: translateX(-8px) rotate(-0.5deg); }
+  30% { transform: translateX(8px) rotate(0.5deg); }
+  45% { transform: translateX(-6px); }
+  60% { transform: translateX(6px); }
+  75% { transform: translateX(-3px); }
+}
+
+@keyframes redFlash {
+  0% { opacity: 0.55; }
+  100% { opacity: 0; }
+}
+
+@keyframes floatPoints {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.8);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -8px) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -64px) scale(1);
+  }
+}
+
+@keyframes confettiDrop {
+  0% {
+    opacity: 1;
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(180px) rotate(520deg) scale(0.7);
+  }
+}
+
+@keyframes vinylSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes eqBounce {
+  0%, 100% { transform: scaleY(0.3); }
+  50% { transform: scaleY(1); }
+}
+
+@keyframes pulseUrgent {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+
 .animate-fade-in {
-  animation: fadeInUp 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeInUp 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-pop-in {
-  animation: popIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: popIn 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-shake {
+  animation: screenShake 420ms ease-in-out both;
+}
+
+.animate-red-flash {
+  animation: redFlash 480ms ease-out forwards;
+}
+
+.animate-float-points {
+  animation: floatPoints 1100ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-confetti {
+  animation: confettiDrop 1100ms cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+}
+
+.animate-vinyl {
+  animation: vinylSpin 3.2s linear infinite;
+}
+
+.animate-eq {
+  animation: eqBounce 650ms ease-in-out infinite;
+  transform-origin: bottom;
+}
+
+.animate-pulse-urgent {
+  animation: pulseUrgent 650ms ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-in,
-  .animate-pop-in {
-    animation: none;
+  .animate-pop-in,
+  .animate-shake,
+  .animate-red-flash,
+  .animate-float-points,
+  .animate-confetti,
+  .animate-vinyl,
+  .animate-eq,
+  .animate-pulse-urgent {
+    animation: none !important;
   }
 }

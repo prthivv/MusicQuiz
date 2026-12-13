@@ -47,11 +47,11 @@ export default function SpotifyCallback() {
   }, [dispatch, navigate, searchParams]);
 
   return (
-    <div className="min-h-screen bg-gray-900 flex items-center justify-center">
-      <div className="text-center">
-        <div className="text-4xl mb-4 animate-spin">🎵</div>
-        <p className="text-white text-xl font-medium">Logging you in...</p>
-        <p className="text-gray-400 mt-2 text-sm">Connecting to Spotify</p>
+    <div className="min-h-screen flex items-center justify-center">
+      <div className="text-center arcade-card px-8 py-7 animate-fade-in">
+        <div className="text-4xl mb-4 animate-bounce">🎧</div>
+        <p className="font-display text-white text-2xl font-bold">Logging you in...</p>
+        <p className="text-cyan-300 mt-2 text-sm">Connecting to Spotify</p>
       </div>
     </div>
   );

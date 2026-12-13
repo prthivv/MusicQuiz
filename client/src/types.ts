@@ -54,6 +54,7 @@ export interface GameState {
   currentRound: number;
   totalRounds: number;
   roundTimeLimit: number;
+  mode: GameMode;
   remainingTime: number;
   previewUrl: string | null;
   options: MCQOption[] | null;
@@ -68,6 +69,7 @@ export interface GameState {
   artistLocked: boolean;
   titleCorrect: boolean | null;
   artistCorrect: boolean | null;
+  correctRounds: number;
   autoAdvanceSeconds?: number;
   winners: string[]; // displayNames of winners
 }

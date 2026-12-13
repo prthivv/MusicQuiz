@@ -54,6 +54,7 @@ export default function JoinPage() {
         currentRound: 0,
         totalRounds: config.totalRounds,
         roundTimeLimit: config.timeLimit,
+        mode: config.mode,
         remainingTime: 0,
         previewUrl: null,
         options: null,
@@ -68,6 +69,7 @@ export default function JoinPage() {
         artistLocked: false,
         titleCorrect: null,
         artistCorrect: null,
+        correctRounds: 0,
         winners: [],
       };
 
@@ -133,52 +135,59 @@ export default function JoinPage() {
   }
 
   return (
-    <div className="min-h-screen bg-neutral-950 flex flex-col items-center justify-center px-4">
+    <div className="min-h-screen flex flex-col items-center justify-center px-4 py-8">
       <div className="w-full max-w-sm animate-fade-in">
-        <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold tracking-tight text-white">Join a Game</h1>
-          <p className="text-neutral-400 text-sm mt-1">Enter the 6-character room code</p>
+        <div className="text-center mb-7">
+          <div className="w-14 h-14 rounded-2xl bg-cyan-400/20 border-2 border-cyan-400/50 flex items-center justify-center text-2xl mx-auto mb-3">
+            ⚡
+          </div>
+          <h1 className="font-display text-4xl font-bold tracking-tight text-white">Join a Game</h1>
+          <p className="text-indigo-200/75 text-sm mt-1">Enter your 6-character room code</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="bg-neutral-900 border border-white/10 rounded-2xl p-6 space-y-5">
+        <form onSubmit={handleSubmit} className="arcade-card p-6 space-y-5">
           <div>
-            <label className="block text-neutral-200 text-sm font-medium mb-2">Room Code</label>
+            <label className="block text-cyan-300 text-xs font-display font-bold uppercase tracking-wider mb-2">
+              Room Code
+            </label>
             <input
               type="text"
               value={roomCode}
               onChange={(e) => setRoomCode(e.target.value.toUpperCase().slice(0, 6))}
               placeholder="ABCD12"
               maxLength={6}
-              className="w-full bg-neutral-800 border border-white/10 text-white rounded-xl px-4 py-2.5 uppercase tracking-[0.25em] text-center text-xl font-bold focus:outline-none focus:border-green-500 transition-colors placeholder:normal-case placeholder:text-base placeholder:font-normal placeholder:tracking-normal placeholder:text-neutral-500"
+              className="w-full bg-indigo-950/90 border-2 border-indigo-400/30 text-yellow-300 rounded-2xl px-4 py-3 uppercase tracking-[0.25em] text-center text-2xl font-display font-bold focus:outline-none focus:border-cyan-400 transition-colors placeholder:normal-case placeholder:text-base placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-indigo-400/60"
             />
             {fieldErrors.roomCode && (
-              <p className="text-red-400 text-xs mt-1.5">{fieldErrors.roomCode}</p>
+              <p className="text-rose-300 text-xs mt-1.5 font-medium">{fieldErrors.roomCode}</p>
             )}
           </div>
 
           <div>
-            <label className="block text-neutral-200 text-sm font-medium mb-2">Display Name</label>
+            <label className="block text-pink-300 text-xs font-display font-bold uppercase tracking-wider mb-2">
+              Display Name
+            </label>
             <input
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value.slice(0, 20))}
-              placeholder="Your name"
+              placeholder="Your player name"
               maxLength={20}
-              className="w-full bg-neutral-800 border border-white/10 text-white rounded-xl px-4 py-2.5 focus:outline-none focus:border-green-500 transition-colors placeholder:text-neutral-500"
+              className="w-full bg-indigo-950/90 border-2 border-indigo-400/30 text-white rounded-2xl px-4 py-3 focus:outline-none focus:border-pink-400 transition-colors placeholder:text-indigo-400/60"
             />
             {fieldErrors.displayName && (
-              <p className="text-red-400 text-xs mt-1.5">{fieldErrors.displayName}</p>
+              <p className="text-rose-300 text-xs mt-1.5 font-medium">{fieldErrors.displayName}</p>
             )}
           </div>
 
           {socketError && (
-            <div className="bg-red-500/10 border border-red-500/30 text-red-200 rounded-xl px-4 py-3 text-sm space-y-2 animate-pop-in">
+            <div className="bg-rose-500/20 border-2 border-rose-400 text-rose-100 rounded-2xl px-4 py-3 text-sm space-y-2 animate-pop-in">
               <p>{socketError}</p>
               {canRejoin && (
                 <button
                   type="button"
                   onClick={handleRejoin}
-                  className="underline text-green-400 hover:text-green-300 font-medium"
+                  className="underline text-yellow-300 hover:text-yellow-200 font-semibold"
                 >
                   Disconnected? Rejoin as {displayName.trim()}
                 </button>
@@ -189,15 +198,15 @@ export default function JoinPage() {
           <button
             type="submit"
             disabled={joining}
-            className="w-full bg-green-500 hover:bg-green-400 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed text-black font-semibold py-3 rounded-full transition-all"
+            className="w-full arcade-btn-cyan py-3.5 text-lg disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {joining ? 'Joining...' : 'Join Game'}
+            {joining ? 'Joining...' : 'Join Party →'}
           </button>
         </form>
 
         <p className="text-center mt-5">
-          <Link to="/" className="text-neutral-500 hover:text-neutral-300 text-sm transition-colors">
-            ← Back to home
+          <Link to="/" className="text-indigo-300/70 hover:text-cyan-300 text-sm font-medium transition-colors">
+            ← Back to title
           </Link>
         </p>
       </div>
