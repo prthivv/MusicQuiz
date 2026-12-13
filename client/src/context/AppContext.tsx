@@ -104,7 +104,36 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case 'UPDATE_PHASE':
       return { ...state, gameState: state.gameState ? { ...state.gameState, phase: action.phase } : state.gameState };
     case 'UPDATE_PLAYERS':
-      return { ...state, gameState: state.gameState ? { ...state.gameState, players: action.players } : state.gameState };
+      return {
+        ...state,
+        gameState: state.gameState
+          ? { ...state.gameState, players: action.players }
+          : {
+              phase: 'lobby',
+              players: action.players,
+              playlists: [],
+              currentRound: 0,
+              totalRounds: 10,
+              roundTimeLimit: 30,
+              mode: 'free_text',
+              remainingTime: 0,
+              previewUrl: null,
+              options: null,
+              correctAnswer: null,
+              roundScores: {},
+              roundTimes: {},
+              leaderboard: [],
+              myGuessSubmitted: false,
+              myGuessCorrect: null,
+              myRoundPoints: null,
+              titleLocked: false,
+              artistLocked: false,
+              titleCorrect: null,
+              artistCorrect: null,
+              correctRounds: 0,
+              winners: [],
+            },
+      };
     case 'UPDATE_PLAYLISTS':
       return { ...state, gameState: state.gameState ? { ...state.gameState, playlists: action.playlists } : state.gameState };
     case 'UPDATE_TIMER':

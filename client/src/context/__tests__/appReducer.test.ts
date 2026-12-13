@@ -73,6 +73,16 @@ describe('appReducer', () => {
     expect(cleared.spotifyToken).toBeNull();
     expect(cleared.refreshToken).toBeNull();
   });
+
+  it('UPDATE_PLAYERS initializes lobby gameState if gameState is null', () => {
+    const updated = appReducer(initialState, {
+      type: 'UPDATE_PLAYERS',
+      players: [{ displayName: 'HostPlayer', score: 0, connected: true }],
+    });
+    expect(updated.gameState).not.toBeNull();
+    expect(updated.gameState?.phase).toBe('lobby');
+    expect(updated.gameState?.players).toEqual([{ displayName: 'HostPlayer', score: 0, connected: true }]);
+  });
 });
 
 describe('extractPlaylistId', () => {

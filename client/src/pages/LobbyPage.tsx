@@ -56,6 +56,7 @@ export default function LobbyPage() {
   const [copied, setCopied] = useState(false);
   const [hostPlayerName, setHostPlayerName] = useState('');
   const [joinError, setJoinError] = useState<string | null>(null);
+  const [joiningAsPlayer, setJoiningAsPlayer] = useState(false);
 
   // Playlist builder state (persisted per roomCode so Next Game keeps them)
   const [addedPlaylists, setAddedPlaylists] = useState<AddedPlaylist[]>(() =>
@@ -142,8 +143,18 @@ export default function LobbyPage() {
       joinAsHost();
     }
 
-    function onSessionJoined({ displayName }: { displayName?: string }) {
+    function onSessionJoined({
+      displayName,
+      players: joinedPlayers,
+    }: {
+      displayName?: string;
+      players?: Array<{ displayName: string; score: number; connected: boolean }>;
+    }) {
+      if (Array.isArray(joinedPlayers)) {
+        dispatch({ type: 'UPDATE_PLAYERS', players: joinedPlayers });
+      }
       if (displayName && displayName !== 'Host' && state.roomCode) {
+        setJoiningAsPlayer(false);
         setJoinError(null);
         dispatch({
           type: 'SET_ROOM',
@@ -156,6 +167,7 @@ export default function LobbyPage() {
     }
 
     function onError({ code, message }: { code: string; message: string }) {
+      setJoiningAsPlayer(false);
       if (code === 'INSUFFICIENT_PLAYERS') {
         setStartError('Need at least one player to start the game.');
       } else if (code === 'NAME_TAKEN' || code === 'INVALID_INPUT') {
@@ -332,6 +344,7 @@ export default function LobbyPage() {
       setJoinError('Display name must be 1–20 characters.');
       return;
     }
+    setJoiningAsPlayer(true);
     socket.emit('JOIN_SESSION', {
       roomCode: state.roomCode,
       displayName: trimmed,
@@ -609,9 +622,10 @@ export default function LobbyPage() {
                     />
                     <button
                       type="submit"
-                      className="arcade-btn-yellow px-4 py-2 text-sm"
+                      disabled={joiningAsPlayer}
+                      className="arcade-btn-yellow px-4 py-2 text-sm disabled:opacity-50"
                     >
-                      Join
+                      {joiningAsPlayer ? 'Joining...' : 'Join'}
                     </button>
                   </div>
                   {joinError && <p className="text-rose-300 text-xs">{joinError}</p>}
