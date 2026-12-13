@@ -261,6 +261,7 @@ export function registerLobbyHandlers(io: Server, socket: Socket): void {
     session.status = 'waiting';
     session.playedTrackIds.clear();
     session.currentRound = null;
+    session.prefetchedNext = null;
 
     for (const [sid, player] of session.players) {
       if (!player.connected) {

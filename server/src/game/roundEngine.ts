@@ -3,7 +3,7 @@ import { Session, RoundState, MCQOption, Track, SERVER_EVENTS } from '../types';
 import { sessionStore } from '../socket/sessionManager';
 import { getAppToken } from '../spotify/appToken';
 import { resolveTrackPreviewUrl } from '../spotify/embed';
-import { generateMCQOptions } from './mcqGenerator';
+import { generateSmartMCQOptions } from './mcqGenerator';
 import { scoreFreeText, scoreMCQ } from './scorer';
 
 const AUTO_ADVANCE_SECONDS = 5;
@@ -54,6 +54,7 @@ export function buildLeaderboard(session: Session) {
 }
 
 export function emitFinalResults(session: Session, io: Server): void {
+  session.prefetchedNext = null;
   if (session.nextRoundTimerHandle) {
     clearTimeout(session.nextRoundTimerHandle);
     session.nextRoundTimerHandle = null;
@@ -79,8 +80,10 @@ export function emitFinalResults(session: Session, io: Server): void {
 }
 
 /** Select a random unplayed track, preferring ones that already have a previewUrl */
-function pickNextCandidate(session: Session): Track | null {
-  const unplayed = session.tracks.filter((t) => !session.playedTrackIds.has(t.id));
+function pickNextCandidate(session: Session, excludeIds?: Set<string>): Track | null {
+  const unplayed = session.tracks.filter(
+    (t) => !session.playedTrackIds.has(t.id) && !excludeIds?.has(t.id)
+  );
   if (unplayed.length === 0) return null;
 
   const withPreview = unplayed.filter((t) => Boolean(t.previewUrl));
@@ -89,13 +92,20 @@ function pickNextCandidate(session: Session): Track | null {
   return pool[idx];
 }
 
-async function pickPlayableTrack(session: Session): Promise<Track | null> {
+async function pickPlayableTrack(
+  session: Session,
+  markPlayed = true
+): Promise<Track | null> {
+  const triedIds = new Set<string>();
   let attempts = 0;
   while (attempts < 15) {
-    const candidate = pickNextCandidate(session);
+    const candidate = pickNextCandidate(session, triedIds);
     if (!candidate) return null;
 
-    session.playedTrackIds.add(candidate.id);
+    triedIds.add(candidate.id);
+    if (markPlayed) {
+      session.playedTrackIds.add(candidate.id);
+    }
     if (candidate.previewUrl) return candidate;
 
     const resolved = await resolveTrackPreviewUrl(candidate);
@@ -104,6 +114,29 @@ async function pickPlayableTrack(session: Session): Promise<Track | null> {
     attempts += 1;
   }
   return null;
+}
+
+/** Prefetch the next round's playable track, cover art, and smart MCQ distractors */
+function prefetchNextRound(session: Session): void {
+  if (session.status !== 'in_progress') return;
+
+  void (async () => {
+    try {
+      const nextTrack = await pickPlayableTrack(session, false);
+      if (!nextTrack || session.status !== 'in_progress') return;
+
+      void resolveTrackImageUrl(nextTrack);
+
+      const optionsPromise: Promise<MCQOption[] | null> =
+        session.config.mode === 'mcq'
+          ? generateSmartMCQOptions(nextTrack, session.tracks).catch(() => null)
+          : Promise.resolve(null);
+
+      session.prefetchedNext = { track: nextTrack, optionsPromise };
+    } catch {
+      // Prefetch failure is non-fatal; startRound will pick normally
+    }
+  })();
 }
 
 export function endRound(session: Session, io: Server): void {
@@ -199,7 +232,24 @@ export async function startRound(session: Session, io: Server): Promise<void> {
   }
 
   const prevRoundNumber = session.currentRound?.roundNumber ?? 0;
-  const track = await pickPlayableTrack(session);
+
+  let track: Track | null = null;
+  let prefetchedOptionsPromise: Promise<MCQOption[] | null> | null = null;
+
+  if (
+    session.prefetchedNext &&
+    !session.playedTrackIds.has(session.prefetchedNext.track.id) &&
+    session.prefetchedNext.track.previewUrl
+  ) {
+    track = session.prefetchedNext.track;
+    prefetchedOptionsPromise = session.prefetchedNext.optionsPromise;
+    session.playedTrackIds.add(track.id);
+  }
+  session.prefetchedNext = null;
+
+  if (!track) {
+    track = await pickPlayableTrack(session, true);
+  }
 
   if (!track) {
     session.status = 'finished';
@@ -215,7 +265,8 @@ export async function startRound(session: Session, io: Server): Promise<void> {
   let options: MCQOption[] | null = null;
   if (session.config.mode === 'mcq') {
     try {
-      options = generateMCQOptions(track, session.tracks);
+      const prefetched = prefetchedOptionsPromise ? await prefetchedOptionsPromise : null;
+      options = prefetched ?? (await generateSmartMCQOptions(track, session.tracks));
     } catch (err) {
       console.error('MCQ generation failed:', err);
       session.status = 'finished';
@@ -254,6 +305,11 @@ export async function startRound(session: Session, io: Server): Promise<void> {
     remainingTime: timeLimit,
     options: clientOptions,
   });
+
+  // Prefetch next round's track & smart distractors while this round plays
+  if (roundNumber < session.config.totalRounds) {
+    prefetchNextRound(session);
+  }
 
   // Server-authoritative countdown
   round.timerHandle = setInterval(() => {

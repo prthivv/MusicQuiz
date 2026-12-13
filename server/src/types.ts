@@ -82,6 +82,10 @@ export interface Session {
   players: Map<string, Player>;   // socketId → Player
   currentRound: RoundState | null;
   nextRoundTimerHandle?: ReturnType<typeof setTimeout> | null;
+  prefetchedNext?: {
+    track: Track;
+    optionsPromise: Promise<MCQOption[] | null>;
+  } | null;
   spotifyAccessToken: string;
   spotifyRefreshToken: string;
   tokenExpiresAt: number;         // unix ms
