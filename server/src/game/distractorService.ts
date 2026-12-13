@@ -17,8 +17,10 @@ const FETCH_TIMEOUT_MS = 2500;
 
 const artistTracksCache = new Map<string, CacheEntry<DistractorCandidate[]>>();
 const relatedArtistsCache = new Map<string, CacheEntry<string[]>>();
+const deezerArtistIdCache = new Map<string, CacheEntry<{ id: number; name: string } | null>>();
 const inFlightArtistTracks = new Map<string, Promise<DistractorCandidate[]>>();
 const inFlightRelatedArtists = new Map<string, Promise<string[]>>();
+const inFlightDeezerArtistId = new Map<string, Promise<{ id: number; name: string } | null>>();
 
 /**
  * Extract the primary artist name from a Spotify-style artist string
@@ -112,7 +114,7 @@ export async function fetchTracksByArtist(artistName: string): Promise<Distracto
     const candidates: DistractorCandidate[] = [];
 
     // 1. iTunes Search API (attribute=artistTerm)
-    const itunesUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(primary)}&attribute=artistTerm&entity=song&limit=25`;
+    const itunesUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(primary)}&attribute=artistTerm&entity=song&limit=15`;
     const itunesData = await fetchJsonWithTimeout<ITunesSearchResponse>(itunesUrl);
     if (itunesData?.results) {
       for (const item of itunesData.results) {
@@ -163,12 +165,32 @@ export async function fetchTracksByArtist(artistName: string): Promise<Distracto
 }
 
 async function fetchDeezerArtistId(artistName: string): Promise<{ id: number; name: string } | null> {
-  const data = await fetchJsonWithTimeout<DeezerArtistSearchResponse>(
-    `https://api.deezer.com/search/artist?q=${encodeURIComponent(artistName)}&limit=3`
-  );
-  const first = data?.data?.[0];
-  if (!first?.id || !first.name) return null;
-  return { id: first.id, name: first.name };
+  const key = artistName.trim().toLowerCase();
+  const cached = getCached(deezerArtistIdCache, key);
+  if (cached !== null) return cached;
+  // Also check if cached explicitly as null (not found)
+  const rawEntry = deezerArtistIdCache.get(key);
+  if (rawEntry && Date.now() <= rawEntry.expiresAt) return rawEntry.value;
+
+  const existing = inFlightDeezerArtistId.get(key);
+  if (existing) return existing;
+
+  const promise = (async () => {
+    const data = await fetchJsonWithTimeout<DeezerArtistSearchResponse>(
+      `https://api.deezer.com/search/artist?q=${encodeURIComponent(artistName)}&limit=3`
+    );
+    const first = data?.data?.[0];
+    const result = first?.id && first.name ? { id: first.id, name: first.name } : null;
+    setCached(deezerArtistIdCache, key, result);
+    return result;
+  })();
+
+  inFlightDeezerArtistId.set(key, promise);
+  try {
+    return await promise;
+  } finally {
+    inFlightDeezerArtistId.delete(key);
+  }
 }
 
 /**
@@ -225,4 +247,5 @@ export function trackToCandidate(track: Track): DistractorCandidate {
 export function clearDistractorCache(): void {
   artistTracksCache.clear();
   relatedArtistsCache.clear();
+  deezerArtistIdCache.clear();
 }

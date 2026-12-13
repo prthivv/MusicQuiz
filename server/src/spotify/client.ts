@@ -115,7 +115,7 @@ export async function getTracks(accessToken: string, playlistId: string): Promis
     // Fallback: legacy /tracks endpoint, then embed for public playlists
     results.length = 0;
     let legacyUrl: string | null =
-      `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}/tracks?limit=100&fields=next,items(track(id,name,preview_url,artists))`;
+      `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}/tracks?limit=100&fields=next,items(track(id,name,preview_url,artists,album(images)))`;
     try {
       while (legacyUrl) {
         const page = await fetchPlaylistItemsPage(accessToken, legacyUrl);

@@ -147,17 +147,20 @@ export async function generateSmartMCQOptions(
     )
     .map(trackToCandidate);
 
-  let externalSameArtist: DistractorCandidate[] = [];
-  try {
-    externalSameArtist = await deps.fetchTracksByArtist(correctTrack.artist);
-  } catch {
-    externalSameArtist = [];
+  chosen.push(...pickFromPool(sameArtistInPlaylist, correctTrack, seenNormalized, 3 - chosen.length));
+
+  // Only hit external artist API if the playlist didn't already have 3 same-artist distractors
+  if (chosen.length < 3) {
+    let externalSameArtist: DistractorCandidate[] = [];
+    try {
+      externalSameArtist = await deps.fetchTracksByArtist(correctTrack.artist);
+    } catch {
+      externalSameArtist = [];
+    }
+    chosen.push(...pickFromPool(externalSameArtist, correctTrack, seenNormalized, 3 - chosen.length));
   }
 
-  const tier1Pool = [...sameArtistInPlaylist, ...externalSameArtist];
-  chosen.push(...pickFromPool(tier1Pool, correctTrack, seenNormalized, 3 - chosen.length));
-
-  // --- Tier 2: Related artists ---
+  // --- Tier 2: Related artists (stop early as soon as we have 3 distractors) ---
   if (chosen.length < 3) {
     let relatedNames: string[] = [];
     try {
@@ -166,17 +169,14 @@ export async function generateSmartMCQOptions(
       relatedNames = [];
     }
 
-    if (relatedNames.length > 0) {
-      const results = await Promise.allSettled(
-        relatedNames.slice(0, 3).map((name) => deps.fetchTracksByArtist(name))
-      );
-      const tier2Pool: DistractorCandidate[] = [];
-      for (const res of results) {
-        if (res.status === 'fulfilled') {
-          tier2Pool.push(...res.value);
-        }
+    for (const name of relatedNames.slice(0, 3)) {
+      if (chosen.length >= 3) break;
+      try {
+        const tracks = await deps.fetchTracksByArtist(name);
+        chosen.push(...pickFromPool(tracks, correctTrack, seenNormalized, 3 - chosen.length));
+      } catch {
+        // Continue to next related artist
       }
-      chosen.push(...pickFromPool(tier2Pool, correctTrack, seenNormalized, 3 - chosen.length));
     }
   }
 

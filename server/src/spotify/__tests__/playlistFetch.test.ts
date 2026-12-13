@@ -5,11 +5,12 @@ process.env.SPOTIFY_CLIENT_SECRET = process.env.SPOTIFY_CLIENT_SECRET || 'test_c
 process.env.SPOTIFY_REDIRECT_URI = process.env.SPOTIFY_REDIRECT_URI || 'http://localhost:3001/auth/callback';
 process.env.FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
 
-import { fetchPlaylistFromEmbed, resolveTrackPreviewUrl, PlaylistNotFoundError } from '../embed';
+import { fetchPlaylistFromEmbed, resolveTrackPreviewUrl, PlaylistNotFoundError, clearEmbedCaches } from '../embed';
 import { getPlaylists } from '../client';
 
 describe('fetchPlaylistFromEmbed', () => {
   afterEach(() => {
+    clearEmbedCaches();
     vi.restoreAllMocks();
   });
 
@@ -114,6 +115,7 @@ describe('getPlaylists', () => {
 
 describe('resolveTrackPreviewUrl', () => {
   afterEach(() => {
+    clearEmbedCaches();
     vi.restoreAllMocks();
   });
 

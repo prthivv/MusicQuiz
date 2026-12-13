@@ -1,45 +1,54 @@
 import { Server } from 'socket.io';
 import { Session, RoundState, MCQOption, Track, SERVER_EVENTS } from '../types';
 import { sessionStore } from '../socket/sessionManager';
-import { getAppToken } from '../spotify/appToken';
 import { resolveTrackPreviewUrl } from '../spotify/embed';
 import { generateSmartMCQOptions } from './mcqGenerator';
 import { scoreFreeText, scoreMCQ } from './scorer';
 
 const AUTO_ADVANCE_SECONDS = 5;
+const IMAGE_CACHE_TTL_MS = 60 * 60 * 1000;
+const MAX_IMAGE_CACHE = 1000;
+const trackImageCache = new Map<string, { url: string | null; expiresAt: number }>();
+const inFlightTrackImage = new Map<string, Promise<void>>();
 
 /** Fetch album cover image for a track in the background if not already present */
 async function resolveTrackImageUrl(track: Track): Promise<void> {
   if (track.imageUrl) return;
-  try {
-    const token = await getAppToken();
-    const res = await fetch(`https://api.spotify.com/v1/tracks/${encodeURIComponent(track.id)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { album?: { images?: Array<{ url?: string }> } };
-      const img = data.album?.images?.[0]?.url;
-      if (img) {
-        track.imageUrl = img;
-        return;
-      }
-    }
-  } catch {
-    // Fall back to oEmbed below
+
+  const cached = trackImageCache.get(track.id);
+  if (cached && Date.now() <= cached.expiresAt) {
+    if (cached.url) track.imageUrl = cached.url;
+    return;
   }
 
-  try {
-    const oembedRes = await fetch(
-      `https://open.spotify.com/oembed?url=${encodeURIComponent(`spotify:track:${track.id}`)}`
-    );
-    if (oembedRes.ok) {
-      const oembed = (await oembedRes.json()) as { thumbnail_url?: string };
-      if (oembed.thumbnail_url) {
-        track.imageUrl = oembed.thumbnail_url;
+  const existing = inFlightTrackImage.get(track.id);
+  if (existing) return existing;
+
+  const promise = (async () => {
+    try {
+      const oembedRes = await fetch(
+        `https://open.spotify.com/oembed?url=${encodeURIComponent(`spotify:track:${track.id}`)}`
+      );
+      if (oembedRes.ok) {
+        const oembed = (await oembedRes.json()) as { thumbnail_url?: string };
+        const url = oembed.thumbnail_url ?? null;
+        if (trackImageCache.size >= MAX_IMAGE_CACHE) {
+          const oldest = trackImageCache.keys().next().value;
+          if (oldest !== undefined) trackImageCache.delete(oldest);
+        }
+        trackImageCache.set(track.id, { url, expiresAt: Date.now() + IMAGE_CACHE_TTL_MS });
+        if (url) track.imageUrl = url;
       }
+    } catch {
+      // Ignore image fetch failure
     }
-  } catch {
-    // Ignore image fetch failure
+  })();
+
+  inFlightTrackImage.set(track.id, promise);
+  try {
+    await promise;
+  } finally {
+    inFlightTrackImage.delete(track.id);
   }
 }
 

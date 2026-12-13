@@ -99,28 +99,32 @@ export default function LobbyPage() {
     } catch { /* ignore */ }
   }, [addedPlaylists, state.roomCode]);
 
-  // Sync playlists + config to server whenever they change
+  // Sync playlists + config to server whenever they change (debounced to avoid spamming server)
   useEffect(() => {
     if (!state.roomCode || !state.hostToken) return;
 
     const validRounds = Math.min(maxRounds, Math.max(1, Math.floor(rounds) || 1));
     const validTime = Math.min(60, Math.max(5, Math.floor(timeLimit) || 30));
 
-    fetch(`${API_BASE_URL}/api/sessions/${state.roomCode}/setup`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        hostToken: state.hostToken,
-        playlists: addedPlaylists.map((a) => a.playlist),
-        tracks: combinedTracks,
-        config: { totalRounds: validRounds, timeLimit: validTime, mode },
-      }),
-    }).catch(() => { /* ignore transient network errors */ });
-
     dispatch({
       type: 'UPDATE_CONFIG',
       config: { totalRounds: validRounds, timeLimit: validTime, mode },
     });
+
+    const timer = setTimeout(() => {
+      fetch(`${API_BASE_URL}/api/sessions/${state.roomCode}/setup`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hostToken: state.hostToken,
+          playlists: addedPlaylists.map((a) => a.playlist),
+          tracks: combinedTracks,
+          config: { totalRounds: validRounds, timeLimit: validTime, mode },
+        }),
+      }).catch(() => { /* ignore transient network errors */ });
+    }, 300);
+
+    return () => clearTimeout(timer);
   }, [state.roomCode, state.hostToken, addedPlaylists, combinedTracks.length, rounds, timeLimit, mode, maxRounds, dispatch]);
 
   // Socket connection & host join
