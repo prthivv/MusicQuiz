@@ -99,6 +99,7 @@ export default function GamePage() {
   const [floatingPoints, setFloatingPoints] = useState<{ key: number; pts: number } | null>(null);
   const [wrongFlashKey, setWrongFlashKey] = useState(0);
   const [countdown321, setCountdown321] = useState<string | null>(null);
+  const [countdownDoneForRound, setCountdownDoneForRound] = useState<number | null>(null);
 
   const gs = state.gameState;
   const hasGameState = Boolean(gs);
@@ -207,17 +208,21 @@ export default function GamePage() {
   useEffect(() => {
     if (gs?.phase !== 'round' || !gs.currentRound) {
       setCountdown321(null);
+      setCountdownDoneForRound(null);
       return;
     }
 
+    const roundNum = gs.currentRound;
     const reducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (reducedMotion) {
       setCountdown321(null);
+      setCountdownDoneForRound(roundNum);
       return;
     }
 
+    setCountdownDoneForRound(null);
     setCountdown321('3');
     playCountdownTickSfx();
     const t1 = setTimeout(() => {
@@ -234,6 +239,7 @@ export default function GamePage() {
     }, 1140);
     const t4 = setTimeout(() => {
       setCountdown321(null);
+      setCountdownDoneForRound(roundNum);
     }, 1450);
 
     return () => {
@@ -352,6 +358,7 @@ export default function GamePage() {
     };
   }, [gs?.phase]);
 
+  // Preload audio for the round (without playing until countdown finishes)
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -363,32 +370,6 @@ export default function GamePage() {
       audio.pause();
       audio.src = gs.previewUrl;
       audio.load();
-
-      let cancelled = false;
-      const attemptPlay = () => {
-        if (cancelled) return;
-        const playPromise = audio.play();
-        if (playPromise !== undefined) {
-          playPromise
-            .then(() => {
-              if (!cancelled) setAudioStatus('playing');
-            })
-            .catch(() => {
-              if (!cancelled) setAudioStatus('blocked');
-            });
-        }
-      };
-
-      if (audio.readyState >= 2) {
-        attemptPlay();
-      } else {
-        audio.addEventListener('canplay', attemptPlay, { once: true });
-      }
-
-      return () => {
-        cancelled = true;
-        audio.removeEventListener('canplay', attemptPlay);
-      };
     } else {
       audio.pause();
       audio.removeAttribute('src');
@@ -398,6 +379,45 @@ export default function GamePage() {
       setAudioDuration(0);
     }
   }, [gs?.phase, gs?.currentRound, gs?.previewUrl]);
+
+  // Start audio playback only after the 3-2-1 countdown finishes
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (
+      gs?.phase !== 'round' ||
+      !gs.previewUrl ||
+      countdownDoneForRound !== gs.currentRound
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const attemptPlay = () => {
+      if (cancelled) return;
+      const playPromise = audio.play();
+      if (playPromise !== undefined) {
+        playPromise
+          .then(() => {
+            if (!cancelled) setAudioStatus('playing');
+          })
+          .catch(() => {
+            if (!cancelled) setAudioStatus('blocked');
+          });
+      }
+    };
+
+    if (audio.readyState >= 2) {
+      attemptPlay();
+    } else {
+      audio.addEventListener('canplay', attemptPlay, { once: true });
+    }
+
+    return () => {
+      cancelled = true;
+      audio.removeEventListener('canplay', attemptPlay);
+    };
+  }, [gs?.phase, gs?.currentRound, gs?.previewUrl, countdownDoneForRound]);
 
   useEffect(() => {
     const audio = audioRef.current;
